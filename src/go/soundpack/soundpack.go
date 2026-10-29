@@ -2,30 +2,32 @@ package soundpack
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
 
 // Segment defines a slice of an audio file in milliseconds.
 type Segment struct {
-	AudioFile string
-	StartMs   int
+	AudioFile  string
+	StartMs    int
 	DurationMs int
 }
 
 // Soundpack represents a loaded keyboard sound profile.
 type Soundpack struct {
-	ID        string
-	Name      string
-	Author    string
-	Version   int
-	BasePath  string
-	Keys      map[string][]Segment // keycode or key name -> slices
+	ID       string
+	Name     string
+	Author   string
+	Version  int
+	BasePath string
+	Keys     map[string][]Segment
 }
 
 // RawV1Config represents classic Mechvibes V1 config.json.
@@ -40,14 +42,14 @@ type RawV1Config struct {
 
 // RawV2Config represents Mechvibes-DX V2 config.json.
 type RawV2Config struct {
-	ID               string                 `json:"id"`
-	Name             string                 `json:"name"`
-	Author           string                 `json:"author"`
-	DefinitionMethod string                 `json:"definition_method"`
-	AudioFile        string                 `json:"audio_file"`
-	Definitions      map[string]V2KeyDef    `json:"definitions"`
-	Defs             map[string]V2KeyDef    `json:"defs"`
-	ConfigVersion    string                 `json:"config_version"`
+	ID               string              `json:"id"`
+	Name             string              `json:"name"`
+	Author           string              `json:"author"`
+	DefinitionMethod string              `json:"definition_method"`
+	AudioFile        string              `json:"audio_file"`
+	Definitions      map[string]V2KeyDef `json:"definitions"`
+	Defs             map[string]V2KeyDef `json:"defs"`
+	ConfigVersion    string              `json:"config_version"`
 }
 
 type V2KeyDef struct {
@@ -55,11 +57,35 @@ type V2KeyDef struct {
 	Timing    [][2]float64 `json:"timing,omitempty"`
 }
 
+func sanitizeJSON(input []byte) []byte {
+	reLineComments := regexp.MustCompile(`(?m)//.*$`)
+	clean := reLineComments.ReplaceAll(input, []byte(""))
+
+	reBlockComments := regexp.MustCompile(`(?s)/\*.*?\*/`)
+	clean = reBlockComments.ReplaceAll(clean, []byte(""))
+
+	reTrailingCommas := regexp.MustCompile(`,(\s*[}\]])`)
+	clean = reTrailingCommas.ReplaceAll(clean, []byte("$1"))
+
+	return bytes.TrimSpace(clean)
+}
+
 // LoadFromDir reads and parses a soundpack folder containing config.json.
 func LoadFromDir(dirPath string) (*Soundpack, error) {
 	configPath := filepath.Join(dirPath, "config.json")
 	data, err := os.ReadFile(configPath)
 	if err != nil {
+		entries, readErr := os.ReadDir(dirPath)
+		if readErr == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					subConfig := filepath.Join(dirPath, e.Name(), "config.json")
+					if subData, errSub := os.ReadFile(subConfig); errSub == nil {
+						return Parse(filepath.Join(dirPath, e.Name()), subData)
+					}
+				}
+			}
+		}
 		return nil, fmt.Errorf("reading config.json: %w", err)
 	}
 
@@ -67,20 +93,22 @@ func LoadFromDir(dirPath string) (*Soundpack, error) {
 }
 
 // Parse parses config.json data and builds a normalized Soundpack.
-func Parse(basePath string, data []byte) (*Soundpack, error) {
-	// check if V2 first
+func Parse(basePath string, rawData []byte) (*Soundpack, error) {
+	data := sanitizeJSON(rawData)
+
+	// Check if V2 format
 	var v2 RawV2Config
 	if err := json.Unmarshal(data, &v2); err == nil && (len(v2.Definitions) > 0 || len(v2.Defs) > 0 || v2.ConfigVersion == "2") {
 		return parseV2(basePath, &v2)
 	}
 
-	// fallback to V1
+	// Fallback to V1 format
 	var v1 RawV1Config
 	if err := json.Unmarshal(data, &v1); err == nil && v1.Name != "" {
 		return parseV1(basePath, &v1)
 	}
 
-	return nil, fmt.Errorf("unrecognized soundpack config format")
+	return nil, fmt.Errorf("unrecognized soundpack config format in %s", basePath)
 }
 
 func parseV1(basePath string, v1 *RawV1Config) (*Soundpack, error) {
@@ -98,48 +126,61 @@ func parseV1(basePath string, v1 *RawV1Config) (*Soundpack, error) {
 	isMulti := strings.EqualFold(v1.KeyDefineType, "multi")
 
 	for key, raw := range v1.Defines {
-		normKey := normalizeKey(key)
+		var segs []Segment
 		if isMulti {
-			// multi format: raw is either string or array of strings
 			var singleFile string
 			if err := json.Unmarshal(raw, &singleFile); err == nil {
-				pack.Keys[normKey] = []Segment{{
+				segs = []Segment{{
 					AudioFile:  singleFile,
 					StartMs:    0,
-					DurationMs: -1, // full file
+					DurationMs: -1,
 				}}
-				continue
-			}
-			var multiFiles []string
-			if err := json.Unmarshal(raw, &multiFiles); err == nil {
-				for _, f := range multiFiles {
-					pack.Keys[normKey] = append(pack.Keys[normKey], Segment{
-						AudioFile:  f,
-						StartMs:    0,
-						DurationMs: -1,
-					})
+			} else {
+				var multiFiles []string
+				if err := json.Unmarshal(raw, &multiFiles); err == nil {
+					for _, f := range multiFiles {
+						segs = append(segs, Segment{
+							AudioFile:  f,
+							StartMs:    0,
+							DurationMs: -1,
+						})
+					}
 				}
 			}
 		} else {
-			// single format: raw is array [startMs, durationMs] or array of arrays
 			var timing [2]int
 			if err := json.Unmarshal(raw, &timing); err == nil {
-				pack.Keys[normKey] = []Segment{{
+				segs = []Segment{{
 					AudioFile:  v1.Sound,
 					StartMs:    timing[0],
 					DurationMs: timing[1],
 				}}
-				continue
-			}
-			var multiTiming [][2]int
-			if err := json.Unmarshal(raw, &multiTiming); err == nil {
-				for _, t := range multiTiming {
-					pack.Keys[normKey] = append(pack.Keys[normKey], Segment{
-						AudioFile:  v1.Sound,
-						StartMs:    t[0],
-						DurationMs: t[1],
-					})
+			} else {
+				var multiTiming [][2]int
+				if err := json.Unmarshal(raw, &multiTiming); err == nil {
+					for _, t := range multiTiming {
+						segs = append(segs, Segment{
+							AudioFile:  v1.Sound,
+							StartMs:    t[0],
+							DurationMs: t[1],
+						})
+					}
 				}
+			}
+		}
+
+		if len(segs) > 0 {
+			// Register under both numeric code and standard key name
+			normKey := normalizeKey(key)
+			code := KeyToCode(normKey)
+			name := CodeToKey(normKey)
+
+			pack.Keys[normKey] = segs
+			if code != "" {
+				pack.Keys[code] = segs
+			}
+			if name != "" {
+				pack.Keys[name] = segs
 			}
 		}
 	}
@@ -166,12 +207,12 @@ func parseV2(basePath string, v2 *RawV2Config) (*Soundpack, error) {
 	}
 
 	for key, def := range defs {
-		normKey := normalizeKey(key)
 		audioFile := def.AudioFile
 		if audioFile == "" {
 			audioFile = v2.AudioFile
 		}
 
+		var segs []Segment
 		for _, t := range def.Timing {
 			start := int(t[0])
 			end := int(t[1])
@@ -179,24 +220,76 @@ func parseV2(basePath string, v2 *RawV2Config) (*Soundpack, error) {
 			if dur <= 0 {
 				dur = -1
 			}
-			pack.Keys[normKey] = append(pack.Keys[normKey], Segment{
+			segs = append(segs, Segment{
 				AudioFile:  audioFile,
 				StartMs:    start,
 				DurationMs: dur,
 			})
+		}
+
+		if len(segs) > 0 {
+			// Register under both W3C name (e.g. "keya") and numeric code (e.g. "65")
+			normKey := normalizeKey(key)
+			code := KeyToCode(normKey)
+			name := CodeToKey(normKey)
+
+			pack.Keys[normKey] = segs
+			if code != "" {
+				pack.Keys[code] = segs
+			}
+			if name != "" {
+				pack.Keys[name] = segs
+			}
 		}
 	}
 
 	return pack, nil
 }
 
-// normalizeKey ensures unified key naming (handles numeric keyCode strings and standard names).
 func normalizeKey(k string) string {
-	// ponytail: basic key normalizer, direct string match or lowercased
 	return strings.ToLower(strings.TrimSpace(k))
 }
 
-// ExtractZip extracts a zip or .mvs archive into targetDir.
+// CheckSoundpack verifies that a soundpack directory contains a valid config and accessible audio assets.
+func CheckSoundpack(dir string) (*Soundpack, error) {
+	pack, err := LoadFromDir(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(pack.Keys) == 0 {
+		return nil, fmt.Errorf("soundpack contains no key sound definitions")
+	}
+
+	foundAudio := false
+	for _, segs := range pack.Keys {
+		for _, s := range segs {
+			if s.AudioFile != "" {
+				full := filepath.Join(pack.BasePath, s.AudioFile)
+				if _, err := os.Stat(full); err == nil {
+					foundAudio = true
+					break
+				}
+				fullBase := filepath.Join(pack.BasePath, filepath.Base(s.AudioFile))
+				if _, err := os.Stat(fullBase); err == nil {
+					foundAudio = true
+					break
+				}
+			}
+		}
+		if foundAudio {
+			break
+		}
+	}
+
+	if !foundAudio {
+		return nil, fmt.Errorf("referenced audio files could not be found in soundpack")
+	}
+
+	return pack, nil
+}
+
+// ExtractZip extracts a zip or .mvs archive into a dedicated subfolder under targetDir.
 func ExtractZip(zipPath string, targetDir string) (string, error) {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -204,33 +297,35 @@ func ExtractZip(zipPath string, targetDir string) (string, error) {
 	}
 	defer r.Close()
 
-	// check if zip has a single root directory or files at root
-	var rootName string
-	if len(r.File) > 0 {
-		first := r.File[0].Name
-		parts := strings.Split(filepath.ToSlash(first), "/")
-		if len(parts) > 1 && parts[0] != "" {
-			rootName = parts[0]
-		}
-	}
-	if rootName == "" {
-		base := filepath.Base(zipPath)
-		rootName = strings.TrimSuffix(base, filepath.Ext(base))
-	}
+	base := filepath.Base(zipPath)
+	packName := strings.TrimSuffix(base, filepath.Ext(base))
+	packName = sanitizeName(packName)
 
-	dest := filepath.Join(targetDir, rootName)
+	dest := filepath.Join(targetDir, packName)
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return "", err
 	}
 
+	commonPrefix := findCommonPrefix(r.File)
+
 	for _, f := range r.File {
 		clean := filepath.Clean(f.Name)
 		if strings.HasPrefix(clean, "..") {
-			continue // prevent zip slip
+			continue
 		}
-		path := filepath.Join(targetDir, clean)
+
+		rel := clean
+		if commonPrefix != "" {
+			rel = strings.TrimPrefix(rel, commonPrefix)
+			rel = strings.TrimPrefix(rel, "/")
+		}
+		if rel == "" || rel == "." {
+			continue
+		}
+
+		path := filepath.Join(dest, rel)
 		if f.FileInfo().IsDir() {
-			os.MkdirAll(path, 0755)
+			_ = os.MkdirAll(path, 0755)
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
@@ -253,22 +348,48 @@ func ExtractZip(zipPath string, targetDir string) (string, error) {
 		}
 	}
 
-	// if config.json is in dest or subfolder, return the folder that actually has config.json
-	if _, err := os.Stat(filepath.Join(dest, "config.json")); err == nil {
+	pack, err := CheckSoundpack(dest)
+	if err != nil {
 		return dest, nil
 	}
-	// check 1 level subfolder
-	entries, _ := os.ReadDir(dest)
-	for _, e := range entries {
-		if e.IsDir() {
-			sub := filepath.Join(dest, e.Name())
-			if _, err := os.Stat(filepath.Join(sub, "config.json")); err == nil {
-				return sub, nil
+
+	return pack.BasePath, nil
+}
+
+func findCommonPrefix(files []*zip.File) string {
+	if len(files) == 0 {
+		return ""
+	}
+	var prefix string
+	first := filepath.ToSlash(files[0].Name)
+	parts := strings.Split(first, "/")
+	if len(parts) > 1 && parts[0] != "" {
+		prefix = parts[0] + "/"
+		for _, f := range files {
+			slash := filepath.ToSlash(f.Name)
+			if !strings.HasPrefix(slash, prefix) {
+				return ""
 			}
 		}
+		return prefix
 	}
+	return ""
+}
 
-	return dest, nil
+func sanitizeName(name string) string {
+	var sb strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == ' ' {
+			sb.WriteRune(r)
+		} else {
+			sb.WriteRune('_')
+		}
+	}
+	res := strings.TrimSpace(sb.String())
+	if res == "" {
+		return "soundpack"
+	}
+	return res
 }
 
 // DiscoverSoundpacks scans a directory for all valid soundpack folders.
@@ -288,7 +409,7 @@ func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 			continue
 		}
 		dir := filepath.Join(packsDir, e.Name())
-		pack, err := LoadFromDir(dir)
+		pack, err := CheckSoundpack(dir)
 		if err == nil {
 			packs = append(packs, pack)
 		}
@@ -297,9 +418,8 @@ func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 	return packs, nil
 }
 
-// KeyToCode converts common key names to Mechvibes V1 keycodes.
+// KeyToCode converts W3C key names to Mechvibes V1 keycodes.
 func KeyToCode(name string) string {
-	// Common key mapping table for Mechvibes V1 keycodes
 	name = strings.ToLower(strings.TrimSpace(name))
 	switch name {
 	case "backspace":
@@ -314,6 +434,8 @@ func KeyToCode(name string) string {
 		return "17"
 	case "alt", "altleft", "altright":
 		return "18"
+	case "capslock":
+		return "20"
 	case "escape", "esc":
 		return "27"
 	case "space", "spacebar":
@@ -326,20 +448,112 @@ func KeyToCode(name string) string {
 		return "39"
 	case "arrowdown", "down":
 		return "40"
+	case "equal":
+		return "187"
+	case "minus":
+		return "189"
+	case "semicolon":
+		return "186"
+	case "comma":
+		return "188"
+	case "period":
+		return "190"
+	case "slash":
+		return "191"
+	case "backquote":
+		return "192"
+	case "bracketleft":
+		return "219"
+	case "backslash":
+		return "220"
+	case "bracketright":
+		return "221"
+	case "quote":
+		return "222"
 	default:
-		// letters: 'a' -> 65, etc.
+		// Letters: "keya" or "a" -> 65
+		if strings.HasPrefix(name, "key") && len(name) == 4 {
+			c := name[3]
+			if c >= 'a' && c <= 'z' {
+				return strconv.Itoa(int(c - 'a' + 65))
+			}
+		}
 		if len(name) == 1 && name[0] >= 'a' && name[0] <= 'z' {
 			return strconv.Itoa(int(name[0] - 'a' + 65))
+		}
+		// Digits: "digit0" or "0" -> 48
+		if strings.HasPrefix(name, "digit") && len(name) == 6 {
+			return strconv.Itoa(int(name[5]))
 		}
 		if len(name) == 1 && name[0] >= '0' && name[0] <= '9' {
 			return strconv.Itoa(int(name[0]))
 		}
-		if strings.HasPrefix(name, "key") && len(name) == 4 {
-			c := strings.ToLower(name[3:])
-			if len(c) == 1 && c[0] >= 'a' && c[0] <= 'z' {
-				return strconv.Itoa(int(c[0] - 'a' + 65))
+		return name
+	}
+}
+
+// CodeToKey converts Mechvibes V1 numeric keycodes to W3C key names.
+func CodeToKey(code string) string {
+	code = strings.TrimSpace(code)
+	switch code {
+	case "8":
+		return "backspace"
+	case "9":
+		return "tab"
+	case "13":
+		return "enter"
+	case "16":
+		return "shiftleft"
+	case "17":
+		return "controlleft"
+	case "18":
+		return "altleft"
+	case "20":
+		return "capslock"
+	case "27":
+		return "escape"
+	case "32":
+		return "space"
+	case "37":
+		return "arrowleft"
+	case "38":
+		return "arrowup"
+	case "39":
+		return "arrowright"
+	case "40":
+		return "arrowdown"
+	case "187":
+		return "equal"
+	case "189":
+		return "minus"
+	case "186":
+		return "semicolon"
+	case "188":
+		return "comma"
+	case "190":
+		return "period"
+	case "191":
+		return "slash"
+	case "192":
+		return "backquote"
+	case "219":
+		return "bracketleft"
+	case "220":
+		return "backslash"
+	case "221":
+		return "bracketright"
+	case "222":
+		return "quote"
+	default:
+		// Letters 65-90 -> keya-keyz
+		if n, err := strconv.Atoi(code); err == nil {
+			if n >= 65 && n <= 90 {
+				return fmt.Sprintf("key%c", rune(n-65+'a'))
+			}
+			if n >= 48 && n <= 57 {
+				return fmt.Sprintf("digit%c", rune(n))
 			}
 		}
-		return name
+		return code
 	}
 }

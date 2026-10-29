@@ -145,7 +145,7 @@ func (e *Engine) buildSlices(pack *soundpack.Soundpack) map[string][][]byte {
 	return newSlices
 }
 
-// PlayKey triggers the sound associated with a keyboard event.
+// PlayKey triggers the sound associated with a keyboard event with bidirectional key resolution.
 func (e *Engine) PlayKey(keyName string) {
 	e.mu.RLock()
 	if e.muted || !e.ready || e.otoCtx == nil {
@@ -153,14 +153,40 @@ func (e *Engine) PlayKey(keyName string) {
 		return
 	}
 
-	normKey := soundpack.KeyToCode(keyName)
-	slices := e.cachedSlices[normKey]
+	// 1. Direct key name lookup
+	slices := e.cachedSlices[keyName]
+
+	// 2. Lookup by numeric code (e.g. "keya" -> "65")
 	if len(slices) == 0 {
-		slices = e.cachedSlices[keyName]
+		slices = e.cachedSlices[soundpack.KeyToCode(keyName)]
 	}
+
+	// 3. Lookup by W3C code name (e.g. "65" -> "keya")
+	if len(slices) == 0 {
+		slices = e.cachedSlices[soundpack.CodeToKey(keyName)]
+	}
+
+	// 4. Space / default key fallbacks
 	if len(slices) == 0 {
 		slices = e.cachedSlices["32"]
 	}
+	if len(slices) == 0 {
+		slices = e.cachedSlices["space"]
+	}
+	if len(slices) == 0 {
+		slices = e.cachedSlices["default"]
+	}
+
+	// 5. Any available sound slice fallback (Mechvibes-DX behavior)
+	if len(slices) == 0 {
+		for _, anySlice := range e.cachedSlices {
+			if len(anySlice) > 0 {
+				slices = anySlice
+				break
+			}
+		}
+	}
+
 	if len(slices) == 0 {
 		e.mu.RUnlock()
 		return
@@ -187,7 +213,7 @@ func (e *Engine) PlayKey(keyName string) {
 	}()
 }
 
-// PlayMouse triggers mouse click sounds (LMB, RMB, etc.).
+// PlayMouse triggers mouse click sounds.
 func (e *Engine) PlayMouse(btn string) {
 	e.mu.RLock()
 	if e.muted || e.mouseMuted || !e.ready || e.otoCtx == nil {
@@ -201,6 +227,17 @@ func (e *Engine) PlayMouse(btn string) {
 	}
 	if len(slices) == 0 {
 		slices = e.cachedSlices["32"]
+	}
+	if len(slices) == 0 {
+		slices = e.cachedSlices["space"]
+	}
+	if len(slices) == 0 {
+		for _, anySlice := range e.cachedSlices {
+			if len(anySlice) > 0 {
+				slices = anySlice
+				break
+			}
+		}
 	}
 	if len(slices) == 0 {
 		e.mu.RUnlock()

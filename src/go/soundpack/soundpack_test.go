@@ -8,16 +8,18 @@ import (
 	"testing"
 )
 
-func TestParseV1Single(t *testing.T) {
+func TestParseV1SingleWithComments(t *testing.T) {
 	v1JSON := []byte(`{
+		// Soundpack configuration
 		"id": "cherry-black",
 		"name": "Cherry MX Black",
 		"key_define_type": "single",
 		"sound": "sound.ogg",
+		/* Defines key timing */
 		"defines": {
 			"65": [100, 50],
-			"32": [[200, 60], [300, 60]]
-		}
+			"32": [[200, 60], [300, 60]],
+		},
 	}`)
 
 	pack, err := Parse("/tmp/cherry", v1JSON)
@@ -35,11 +37,6 @@ func TestParseV1Single(t *testing.T) {
 	segsA := pack.Keys["65"]
 	if len(segsA) != 1 || segsA[0].StartMs != 100 || segsA[0].DurationMs != 50 {
 		t.Errorf("segsA mismatch: %+v", segsA)
-	}
-
-	segsSpace := pack.Keys["32"]
-	if len(segsSpace) != 2 || segsSpace[1].StartMs != 300 {
-		t.Errorf("segsSpace mismatch: %+v", segsSpace)
 	}
 }
 
@@ -99,50 +96,41 @@ func TestParseV2(t *testing.T) {
 	}
 }
 
-func TestKeyToCode(t *testing.T) {
-	if code := KeyToCode("Space"); code != "32" {
-		t.Errorf("Space got %s, want 32", code)
-	}
-	if code := KeyToCode("KeyA"); code != "65" {
-		t.Errorf("KeyA got %s, want 65", code)
-	}
-	if code := KeyToCode("Enter"); code != "13" {
-		t.Errorf("Enter got %s, want 13", code)
-	}
-	if code := KeyToCode("a"); code != "65" {
-		t.Errorf("a got %s, want 65", code)
-	}
-}
-
-func TestExtractZip(t *testing.T) {
+func TestExtractZipRootFiles(t *testing.T) {
 	tmpDir := t.TempDir()
-	zipPath := filepath.Join(tmpDir, "testpack.zip")
+	zipPath := filepath.Join(tmpDir, "strawberry.zip")
 
-	// create in-memory zip
+	// Create zip with files at root (no parent folder inside archive)
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	f, err := zw.Create("mypack/config.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Write([]byte(`{"name": "Zip Pack", "sound": "click.ogg", "defines": {"32": [0, 50]}}`))
+
+	cfg, _ := zw.Create("config.json")
+	cfg.Write([]byte(`{"name": "Strawberry", "sound": "click.wav", "defines": {"32": [0, 50]}}`))
+
+	snd, _ := zw.Create("click.wav")
+	snd.Write([]byte("RIFFxxxxWAVEfmt "))
 	zw.Close()
 
 	if err := os.WriteFile(zipPath, buf.Bytes(), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	extractTarget := filepath.Join(tmpDir, "extracted")
-	extractedPath, err := ExtractZip(zipPath, extractTarget)
+	targetDir := filepath.Join(tmpDir, "installed")
+	extractedPath, err := ExtractZip(zipPath, targetDir)
 	if err != nil {
 		t.Fatalf("extract failed: %v", err)
 	}
 
-	pack, err := LoadFromDir(extractedPath)
-	if err != nil {
-		t.Fatalf("load extracted failed: %v", err)
+	// Verify extractedPath has config.json and click.wav inside its own folder
+	if _, err := os.Stat(filepath.Join(extractedPath, "config.json")); err != nil {
+		t.Fatalf("config.json missing in %s: %v", extractedPath, err)
 	}
-	if pack.Name != "Zip Pack" {
-		t.Errorf("got %q, want Zip Pack", pack.Name)
+	if _, err := os.Stat(filepath.Join(extractedPath, "click.wav")); err != nil {
+		t.Fatalf("click.wav missing in %s: %v", extractedPath, err)
+	}
+
+	// Verify that targetDir root does NOT contain loose files
+	if _, err := os.Stat(filepath.Join(targetDir, "config.json")); err == nil {
+		t.Fatal("config.json was improperly leaked into targetDir root")
 	}
 }

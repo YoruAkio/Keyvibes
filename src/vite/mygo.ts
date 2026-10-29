@@ -26,6 +26,7 @@ export interface PackInfo {
   version: number;
   keyCount: number;
   isActive: boolean;
+  isBundled: boolean;
 }
 
 // ---- Services ----
@@ -35,6 +36,10 @@ export const KeyvibesService = {
   /** CloseWindow closes the window or hides it to the tray. */
   closeWindow(): Promise<void> {
     return call("KeyvibesService.CloseWindow");
+  },
+  /** DeleteSoundpack removes a user installed soundpack folder. */
+  deleteSoundpack(packName: string): Promise<boolean> {
+    return call("KeyvibesService.DeleteSoundpack", packName);
   },
   /** GetState returns the current application state. */
   getState(): Promise<AppStateDTO> {
@@ -59,6 +64,10 @@ export const KeyvibesService = {
   /** OpenPacksFolder reveals the soundpacks directory in the OS file explorer. */
   openPacksFolder(): Promise<void> {
     return call("KeyvibesService.OpenPacksFolder");
+  },
+  /** OpenSoundpackFolder opens the folder of a specific soundpack in the file explorer. */
+  openSoundpackFolder(packName: string): Promise<void> {
+    return call("KeyvibesService.OpenSoundpackFolder", packName);
   },
   /** SelectMousePack chooses a mouse soundpack by name. */
   selectMousePack(name: string): Promise<boolean> {

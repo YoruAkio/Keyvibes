@@ -7,7 +7,16 @@ import (
 )
 
 func TestServiceStateAndMouse(t *testing.T) {
+	tmpDir := t.TempDir()
 	svc := newKeyvibesService()
+	svc.configDir = tmpDir
+	svc.settingsPath = filepath.Join(tmpDir, "settings.json")
+	svc.volume = 1.0
+	svc.mouseVolume = 1.0
+	svc.volumeBoost = false
+	svc.closeToTray = true
+	svc.muted = false
+	svc.mouseMuted = false
 	globalService = svc
 	var ks KeyvibesService
 
@@ -142,6 +151,10 @@ func TestServiceImportPaths(t *testing.T) {
 	}
 	configJSON := `{"name": "Mock Pack", "sound": "click.wav", "defines": {"32": [0, 50]}}`
 	if err := os.WriteFile(filepath.Join(packDir, "config.json"), []byte(configJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// Create dummy click.wav so CheckSoundpack verifies the asset exists
+	if err := os.WriteFile(filepath.Join(packDir, "click.wav"), []byte("RIFFxxxxWAVEfmt "), 0644); err != nil {
 		t.Fatal(err)
 	}
 

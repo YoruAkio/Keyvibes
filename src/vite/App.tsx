@@ -19,6 +19,7 @@ import {
   IconMinus,
   IconX,
   IconSearch,
+  IconTrash,
 } from "@tabler/icons-react";
 import { FaGithub } from "react-icons/fa6";
 import { KeyvibesService, events, type AppStateDTO, type PackInfo } from "./mygo";
@@ -48,7 +49,6 @@ function SoundCardSelect({
     };
     if (open) {
       document.addEventListener("mousedown", handleOutside);
-      // Focus search input on open
       setTimeout(() => searchInputRef.current?.focus(), 50);
     } else {
       setSearch("");
@@ -268,6 +268,18 @@ export default function App() {
     if (count > 0) {
       setFeedbackMsg(`Imported folder soundpack`);
       setTimeout(() => setFeedbackMsg(""), 3000);
+    }
+  };
+
+  const handleOpenFolder = (packName: string) => {
+    KeyvibesService.openSoundpackFolder(packName);
+  };
+
+  const handleDeletePack = async (packName: string) => {
+    const ok = await KeyvibesService.deleteSoundpack(packName);
+    if (ok) {
+      setFeedbackMsg(`Deleted ${packName}`);
+      setTimeout(() => setFeedbackMsg(""), 2500);
     }
   };
 
@@ -561,9 +573,6 @@ export default function App() {
 
               <div className="space-y-2">
                 {state.packs.map((p) => {
-                  const isKeyboardActive = p.name === state.selectedPackName;
-                  const isMouseActive = p.name === state.selectedMousePackName;
-
                   return (
                     <div
                       key={p.id || p.name}
@@ -583,27 +592,25 @@ export default function App() {
                         </div>
                       </div>
 
+                      {/* Open and Delete Actions */}
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
-                          onClick={() => handleSelectPack(p.name)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                            isKeyboardActive
-                              ? "bg-indigo-500/20 text-indigo-400 font-semibold"
-                              : "bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                          }`}
+                          onClick={() => handleOpenFolder(p.name)}
+                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/40 text-[var(--text-muted)] hover:text-[var(--text-main)] text-xs font-medium transition cursor-pointer"
+                          title="Open soundpack folder"
                         >
-                          {isKeyboardActive ? "Keys ✓" : "Set Keys"}
+                          <IconFolderOpen className="w-3.5 h-3.5" />
+                          <span>Open</span>
                         </button>
-                        <button
-                          onClick={() => handleSelectMousePack(p.name)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                            isMouseActive
-                              ? "bg-indigo-500/20 text-indigo-400 font-semibold"
-                              : "bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                          }`}
-                        >
-                          {isMouseActive ? "Mouse ✓" : "Set Mouse"}
-                        </button>
+                        {!p.isBundled && (
+                          <button
+                            onClick={() => handleDeletePack(p.name)}
+                            className="p-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition cursor-pointer"
+                            title="Delete soundpack"
+                          >
+                            <IconTrash className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );

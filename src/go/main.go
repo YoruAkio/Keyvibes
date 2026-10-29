@@ -25,6 +25,7 @@ type PackInfo struct {
 	Version   int    `json:"version"`
 	KeyCount  int    `json:"keyCount"`
 	IsActive  bool   `json:"isActive"`
+	IsBundled bool   `json:"isBundled"`
 }
 
 // AppStateDTO is sent to the frontend.
@@ -169,9 +170,18 @@ func (s *KeyvibesService) refreshPacks() {
 		allPacks = append(allPacks, userPacks...)
 	}
 
-	s.packs = allPacks
+	// Deduplicate soundpacks by name
+	seen := make(map[string]bool)
+	var deduped []*soundpack.Soundpack
+	for _, p := range allPacks {
+		if !seen[p.Name] {
+			seen[p.Name] = true
+			deduped = append(deduped, p)
+		}
+	}
+	s.packs = deduped
+	allPacks = deduped
 	if len(allPacks) > 0 {
-		// Keyboard soundpack selection
 		foundKey := false
 		for _, p := range allPacks {
 			if p.Name == s.selected {
@@ -187,7 +197,6 @@ func (s *KeyvibesService) refreshPacks() {
 			_ = s.engine.LoadPack(allPacks[0])
 		}
 
-		// Mouse soundpack selection
 		foundMouse := false
 		for _, p := range allPacks {
 			if p.Name == s.selectedMousePack {
@@ -253,13 +262,15 @@ func (KeyvibesService) GetState() AppStateDTO {
 
 	var packInfos []PackInfo
 	for _, p := range s.packs {
+		isBundled := strings.Contains(p.BasePath, "resources/soundpacks")
 		packInfos = append(packInfos, PackInfo{
-			ID:       p.ID,
-			Name:     p.Name,
-			Author:   p.Author,
-			Version:  p.Version,
-			KeyCount: len(p.Keys),
-			IsActive: p.Name == s.selected,
+			ID:        p.ID,
+			Name:      p.Name,
+			Author:    p.Author,
+			Version:   p.Version,
+			KeyCount:  len(p.Keys),
+			IsActive:  p.Name == s.selected,
+			IsBundled: isBundled,
 		})
 	}
 
@@ -458,6 +469,43 @@ func (KeyvibesService) SetCloseToTray(enabled bool) {
 	s.emitChange()
 }
 
+// OpenSoundpackFolder opens the folder of a specific soundpack in the file explorer.
+func (KeyvibesService) OpenSoundpackFolder(packName string) {
+	s := globalService
+	s.mu.Lock()
+	targetDir := s.packsDir
+	for _, p := range s.packs {
+		if p.Name == packName {
+			targetDir = p.BasePath
+			break
+		}
+	}
+	s.mu.Unlock()
+
+	openFolder(targetDir)
+}
+
+// DeleteSoundpack removes a user installed soundpack folder.
+func (KeyvibesService) DeleteSoundpack(packName string) bool {
+	s := globalService
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, p := range s.packs {
+		if p.Name == packName {
+			// Do not delete bundled resource pack
+			if strings.Contains(p.BasePath, "resources/soundpacks") {
+				return false
+			}
+			_ = os.RemoveAll(p.BasePath)
+			s.refreshPacks()
+			go s.emitChange()
+			return true
+		}
+	}
+	return false
+}
+
 // ImportArchives shows a native file dialog to select .zip or .mvs files.
 func (KeyvibesService) ImportArchives() int {
 	s := globalService
@@ -505,9 +553,9 @@ func (s *KeyvibesService) importPaths(paths []string) int {
 			}
 		} else {
 			if stat, err := os.Stat(p); err == nil && stat.IsDir() {
-				if _, err := os.Stat(filepath.Join(p, "config.json")); err == nil {
-					dest := filepath.Join(s.packsDir, filepath.Base(p))
-					if err := copyDir(p, dest); err == nil {
+				dest := filepath.Join(s.packsDir, filepath.Base(p))
+				if err := copyDir(p, dest); err == nil {
+					if _, err := soundpack.CheckSoundpack(dest); err == nil {
 						imported++
 					}
 				}
@@ -524,7 +572,10 @@ func (s *KeyvibesService) importPaths(paths []string) int {
 
 // OpenPacksFolder reveals the soundpacks directory in the OS file explorer.
 func (KeyvibesService) OpenPacksFolder() {
-	dir := globalService.packsDir
+	openFolder(globalService.packsDir)
+}
+
+func openFolder(dir string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
