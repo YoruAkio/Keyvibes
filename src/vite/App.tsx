@@ -24,6 +24,7 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 import { FaGithub } from "react-icons/fa6";
+import appIcon from "../../resources/icon.png";
 import { KeyvibesService, events, type AppStateDTO, type PackInfo } from "./mygo";
 
 type Tab = "home" | "soundpacks" | "settings";
@@ -222,8 +223,19 @@ export default function App() {
       setState(newState);
     });
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        KeyvibesService.toggleMute().then((isMuted) => {
+          setState((prev) => ({ ...prev, muted: isMuted }));
+        });
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       off();
+      window.removeEventListener("keydown", handleKeyDown);
     };
   }, []);
 
@@ -250,10 +262,8 @@ export default function App() {
   const handleSelectPack = async (packName: string) => {
     const ok = await KeyvibesService.selectPack(packName);
     if (ok) {
-      setState((prev) => ({
-        ...prev,
-        selectedPackName: packName,
-      }));
+      const freshState = await KeyvibesService.getState();
+      setState(freshState);
       setFeedbackMsg(`Keyboard: ${packName}`);
       setTimeout(() => setFeedbackMsg(""), 2500);
     }
@@ -262,10 +272,8 @@ export default function App() {
   const handleSelectMousePack = async (packName: string) => {
     const ok = await KeyvibesService.selectMousePack(packName);
     if (ok) {
-      setState((prev) => ({
-        ...prev,
-        selectedMousePackName: packName,
-      }));
+      const freshState = await KeyvibesService.getState();
+      setState(freshState);
       setFeedbackMsg(`Mouse: ${packName}`);
       setTimeout(() => setFeedbackMsg(""), 2500);
     }
@@ -501,10 +509,20 @@ export default function App() {
       {/* Window Title Header with Top-Right Action Menu (Lighter than background) */}
       <div className="bg-[var(--bg-card)] px-5 pt-3 pb-2.5 flex items-center justify-between text-xs text-[var(--text-muted)] font-medium shadow-xs">
         <div className="flex items-center gap-2">
+          <img src={appIcon} alt="Keyvibes" className="w-4 h-4 rounded-xs shrink-0" />
           <span className="font-semibold text-[var(--text-main)]">Keyvibes</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
             v0.1.4
           </span>
+          <a
+            href="https://github.com/YoruAkio/Keyvibes"
+            target="_blank"
+            rel="noreferrer"
+            className="p-1 rounded-md hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition cursor-pointer flex items-center"
+            title="GitHub Repository"
+          >
+            <FaGithub className="w-3.5 h-3.5" />
+          </a>
           {feedbackMsg && (
             <span className="text-[11px] text-indigo-400 font-medium ml-2 animate-fade-in">
               {feedbackMsg}
@@ -1030,25 +1048,6 @@ export default function App() {
                   </span>
                   <IconFolderOpen className="w-4 h-4 text-[var(--text-muted)]" />
                 </button>
-              </div>
-            </div>
-
-            {/* About */}
-            <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-2 text-center">
-              <div className="text-sm font-semibold text-[var(--text-main)]">Keyvibes</div>
-              <p className="text-xs text-[var(--text-muted)]">
-                Lightweight mechanical keyboard & mouse sound emulator.
-              </p>
-              <div className="pt-2 flex justify-center">
-                <a
-                  href="https://github.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-2 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)] transition"
-                  title="GitHub"
-                >
-                  <FaGithub className="w-4 h-4" />
-                </a>
               </div>
             </div>
           </div>

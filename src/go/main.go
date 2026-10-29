@@ -301,12 +301,43 @@ func (s *KeyvibesService) refreshPacks() {
 	}
 }
 
-func (s *KeyvibesService) emitChange() {
+func (s *KeyvibesService) emitChangeLocked() {
+	dto := s.getStateLocked()
 	if s.window != nil {
-		_ = StateEvent.Emit(s.window, s.GetState())
+		_ = StateEvent.Emit(s.window, dto)
 	}
 	s.updateTrayMenu()
 	s.saveSettings()
+}
+
+func (s *KeyvibesService) getStateLocked() AppStateDTO {
+	var packInfos []PackInfo
+	for _, p := range s.packs {
+		packInfos = append(packInfos, PackInfo{
+			ID:        p.ID,
+			Name:      p.Name,
+			Author:    p.Author,
+			Type:      p.Type,
+			Version:   p.Version,
+			KeyCount:  len(p.Keys),
+			IsActive:  p.Name == s.selected || p.Name == s.selectedMousePack,
+			IsBundled: false,
+		})
+	}
+
+	return AppStateDTO{
+		Packs:                 packInfos,
+		SelectedPackName:      s.selected,
+		Volume:                s.volume,
+		Muted:                 s.muted,
+		MouseVolume:           s.mouseVolume,
+		MouseMuted:            s.mouseMuted,
+		SelectedMousePackName: s.selectedMousePack,
+		CloseToTray:           s.closeToTray,
+		VolumeBoost:           s.volumeBoost,
+		KeyboardPacksDir:      s.keyboardPacksDir,
+		MousePacksDir:         s.mousePacksDir,
+	}
 }
 
 func (s *KeyvibesService) updateTrayMenu() {
@@ -346,40 +377,14 @@ func (KeyvibesService) GetState() AppStateDTO {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	var packInfos []PackInfo
-	for _, p := range s.packs {
-		packInfos = append(packInfos, PackInfo{
-			ID:        p.ID,
-			Name:      p.Name,
-			Author:    p.Author,
-			Type:      p.Type,
-			Version:   p.Version,
-			KeyCount:  len(p.Keys),
-			IsActive:  p.Name == s.selected || p.Name == s.selectedMousePack,
-			IsBundled: false,
-		})
-	}
-
-	return AppStateDTO{
-		Packs:                 packInfos,
-		SelectedPackName:      s.selected,
-		Volume:                s.volume,
-		Muted:                 s.muted,
-		MouseVolume:           s.mouseVolume,
-		MouseMuted:            s.mouseMuted,
-		SelectedMousePackName: s.selectedMousePack,
-		CloseToTray:           s.closeToTray,
-		VolumeBoost:           s.volumeBoost,
-		KeyboardPacksDir:      s.keyboardPacksDir,
-		MousePacksDir:         s.mousePacksDir,
-	}
+	return s.getStateLocked()
 }
 
 // SetVolume adjusts master keyboard volume.
 func (KeyvibesService) SetVolume(vol float64) {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	maxVol := 1.0
 	if s.volumeBoost {
 		maxVol = 3.0
@@ -391,14 +396,14 @@ func (KeyvibesService) SetVolume(vol float64) {
 	}
 	s.volume = vol
 	s.engine.SetVolume(vol)
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 }
 
 // SetMouseVolume adjusts mouse click volume.
 func (KeyvibesService) SetMouseVolume(vol float64) {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	maxVol := 1.0
 	if s.volumeBoost {
 		maxVol = 3.0
@@ -410,14 +415,14 @@ func (KeyvibesService) SetMouseVolume(vol float64) {
 	}
 	s.mouseVolume = vol
 	s.engine.SetMouseVolume(vol)
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 }
 
 // SetVolumeBoost toggles 300% volume amplification.
 func (KeyvibesService) SetVolumeBoost(enabled bool) {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.volumeBoost = enabled
 	if !enabled {
 		if s.volume > 1.0 {
@@ -429,39 +434,38 @@ func (KeyvibesService) SetVolumeBoost(enabled bool) {
 			s.engine.SetMouseVolume(1.0)
 		}
 	}
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 }
 
 // SetMuted sets the master mute state.
 func (KeyvibesService) SetMuted(m bool) {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.muted = m
 	s.engine.SetMuted(m)
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 }
 
 // SetMouseMuted sets the mouse mute state.
 func (KeyvibesService) SetMouseMuted(m bool) {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.mouseMuted = m
 	s.engine.SetMouseMuted(m)
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 }
 
 // ToggleMute inverts master mute state.
 func (KeyvibesService) ToggleMute() bool {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.muted = !s.muted
 	s.engine.SetMuted(s.muted)
 	m := s.muted
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 	return m
 }
 
@@ -469,11 +473,11 @@ func (KeyvibesService) ToggleMute() bool {
 func (KeyvibesService) ToggleMouseMute() bool {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.mouseMuted = !s.mouseMuted
 	s.engine.SetMouseMuted(s.mouseMuted)
 	m := s.mouseMuted
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 	return m
 }
 
@@ -488,7 +492,7 @@ func (KeyvibesService) SelectPack(name string) bool {
 			s.selected = name
 			s.currentPack = p
 			_ = s.engine.LoadPack(p)
-			s.emitChange()
+			s.emitChangeLocked()
 			return true
 		}
 	}
@@ -506,7 +510,7 @@ func (KeyvibesService) SelectMousePack(name string) bool {
 			s.selectedMousePack = name
 			s.currentMousePack = p
 			_ = s.engine.LoadMousePack(p)
-			s.emitChange()
+			s.emitChangeLocked()
 			return true
 		}
 	}
@@ -552,9 +556,9 @@ func (KeyvibesService) CloseWindow() {
 func (KeyvibesService) SetCloseToTray(enabled bool) {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.closeToTray = enabled
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 }
 
 // OpenSoundpackFolder opens the folder of a specific soundpack in the file explorer.
@@ -589,7 +593,7 @@ func (KeyvibesService) DeleteSoundpack(packName string) bool {
 
 	if deleted {
 		s.refreshPacks()
-		s.emitChange()
+		s.emitChangeLocked()
 		return true
 	}
 	return false
@@ -599,10 +603,10 @@ func (KeyvibesService) DeleteSoundpack(packName string) bool {
 func (KeyvibesService) ReloadSoundpacks() int {
 	s := globalService
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.refreshPacks()
 	count := len(s.packs)
-	s.mu.Unlock()
-	s.emitChange()
+	s.emitChangeLocked()
 	return count
 }
 
@@ -671,7 +675,7 @@ func (s *KeyvibesService) importPaths(paths []string, targetType string) int {
 
 	if imported > 0 {
 		s.refreshPacks()
-		s.emitChange()
+		s.emitChangeLocked()
 	}
 	return imported
 }
@@ -740,6 +744,11 @@ func main() {
 		func(btn string, isDown bool) {
 			if isDown {
 				globalService.engine.PlayMouse(btn)
+			}
+		},
+		func(hotkey string) {
+			if hotkey == "toggle_mute" {
+				globalService.ToggleMute()
 			}
 		},
 	)

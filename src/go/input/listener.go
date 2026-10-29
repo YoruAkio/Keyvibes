@@ -16,23 +16,28 @@ type KeyHandler func(key string, isDown bool)
 // MouseHandler is invoked when a mouse button event occurs.
 type MouseHandler func(btn string, isDown bool)
 
+// HotkeyHandler is invoked when a registered global shortcut triggers.
+type HotkeyHandler func(hotkey string)
+
 // Listener captures global keyboard and mouse events with deduplication.
 type Listener struct {
-	mu           sync.Mutex
-	running      bool
-	stopChan     chan struct{}
-	keyHandler   KeyHandler
-	mouseHandler MouseHandler
+	mu            sync.Mutex
+	running       bool
+	stopChan      chan struct{}
+	keyHandler    KeyHandler
+	mouseHandler  MouseHandler
+	hotkeyHandler HotkeyHandler
 	// Deduplicate across multiple Linux event devices and suppress auto-repeat
 	pressedKeys   map[uint16]bool
 	lastEventTime map[uint16]time.Time
 }
 
 // NewListener creates an input event listener.
-func NewListener(keyHandler KeyHandler, mouseHandler MouseHandler) *Listener {
+func NewListener(keyHandler KeyHandler, mouseHandler MouseHandler, hotkeyHandler HotkeyHandler) *Listener {
 	return &Listener{
 		keyHandler:    keyHandler,
 		mouseHandler:  mouseHandler,
+		hotkeyHandler: hotkeyHandler,
 		stopChan:      make(chan struct{}),
 		pressedKeys:   make(map[uint16]bool),
 		lastEventTime: make(map[uint16]time.Time),
@@ -159,6 +164,12 @@ func (l *Listener) watchDevice(path string) {
 				l.mouseHandler(btnName, true)
 			}
 		} else {
+			// Check global shortcut Ctrl+Alt+M (50 = Key M, 29/97 = Ctrl, 56/100 = Alt)
+			if ev.Code == 50 && (l.pressedKeys[29] || l.pressedKeys[97]) && (l.pressedKeys[56] || l.pressedKeys[100]) {
+				if l.hotkeyHandler != nil {
+					l.hotkeyHandler("toggle_mute")
+				}
+			}
 			keyName := evdevCodeToKey(ev.Code)
 			if l.keyHandler != nil && keyName != "" {
 				l.keyHandler(keyName, true)
