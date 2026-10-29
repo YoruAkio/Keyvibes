@@ -530,6 +530,17 @@ func (KeyvibesService) DeleteSoundpack(packName string) bool {
 	return false
 }
 
+// ReloadSoundpacks rescans the filesystem and reloads all soundpacks.
+func (KeyvibesService) ReloadSoundpacks() int {
+	s := globalService
+	s.mu.Lock()
+	s.refreshPacks()
+	count := len(s.packs)
+	s.mu.Unlock()
+	s.emitChange()
+	return count
+}
+
 // ImportArchives shows a native file dialog to select .zip or .mvs files.
 func (KeyvibesService) ImportArchives() int {
 	s := globalService

@@ -1,0 +1,20 @@
+{
+  "id": "keyvibes-default-mouse",
+  "name": "Keyvibes Default Mouse",
+  "author": "Keyvibes",
+  "soundpack_type": "Mouse",
+  "definition_method": "single",
+  "audio_file": "click.wav",
+  "definitions": {
+    "MouseLeft": {
+      "timing": [[0, 40]]
+    },
+    "MouseRight": {
+      "timing": [[0, 40]]
+    },
+    "MouseMiddle": {
+      "timing": [[0, 40]]
+    }
+  },
+  "config_version": "2"
+}

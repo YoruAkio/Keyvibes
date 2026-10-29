@@ -71,6 +71,10 @@ export const KeyvibesService = {
   openSoundpackFolder(packName: string): Promise<void> {
     return call("KeyvibesService.OpenSoundpackFolder", packName);
   },
+  /** ReloadSoundpacks rescans the filesystem and reloads all soundpacks. */
+  reloadSoundpacks(): Promise<number> {
+    return call("KeyvibesService.ReloadSoundpacks");
+  },
   /** SelectMousePack chooses a mouse soundpack by name. */
   selectMousePack(name: string): Promise<boolean> {
     return call("KeyvibesService.SelectMousePack", name);

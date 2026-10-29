@@ -21,6 +21,7 @@ import {
   IconSearch,
   IconTrash,
   IconPlus,
+  IconRefresh,
 } from "@tabler/icons-react";
 import { FaGithub } from "react-icons/fa6";
 import { KeyvibesService, events, type AppStateDTO, type PackInfo } from "./mygo";
@@ -286,6 +287,12 @@ export default function App() {
     KeyvibesService.openSoundpackFolder(packName);
   };
 
+  const handleReload = async () => {
+    const count = await KeyvibesService.reloadSoundpacks();
+    setFeedbackMsg(`Refreshed ${count} soundpacks`);
+    setTimeout(() => setFeedbackMsg(""), 2500);
+  };
+
   const handleDeletePack = async (packName: string) => {
     const ok = await KeyvibesService.deleteSoundpack(packName);
     if (ok) {
@@ -415,12 +422,12 @@ export default function App() {
         </div>
       )}
 
-      {/* Window Title Header with Top-Right Action Menu */}
-      <div className="px-5 pt-3 pb-2 flex items-center justify-between text-xs text-[var(--text-muted)] font-medium">
+      {/* Window Title Header with Top-Right Action Menu (Lighter than background) */}
+      <div className="bg-[var(--bg-card)] px-5 pt-3 pb-2.5 flex items-center justify-between text-xs text-[var(--text-muted)] font-medium shadow-xs">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-[var(--text-main)]">Keyvibes</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-            v0.1.0
+            v0.1.4
           </span>
           {feedbackMsg && (
             <span className="text-[11px] text-indigo-400 font-medium ml-2 animate-fade-in">
@@ -597,50 +604,53 @@ export default function App() {
         {/* TAB 2: SOUND PACKS */}
         {activeTab === "soundpacks" && (
           <div className="space-y-3.5">
-            {/* Sub-Tabs: Keyboard | Mouse | Settings */}
-            <div className="flex items-center p-1 rounded-2xl bg-[var(--bg-card)] shadow-sm">
+            {/* Sub-Tabs: Keyboard | Mouse | Settings (Moderate rounding) */}
+            <div className="flex items-center p-1 rounded-xl bg-[var(--bg-card)] shadow-xs">
               <button
                 onClick={() => {
                   setSoundpackSubTab("keyboard");
                   setSoundpackSearch("");
                 }}
-                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer text-center ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition cursor-pointer text-center ${
                   soundpackSubTab === "keyboard"
                     ? "bg-[var(--bg-subtle)] text-[var(--text-main)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
                 }`}
               >
-                Keyboard
+                <IconKeyboard className="w-4 h-4" />
+                <span>Keyboard</span>
               </button>
               <button
                 onClick={() => {
                   setSoundpackSubTab("mouse");
                   setSoundpackSearch("");
                 }}
-                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer text-center ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition cursor-pointer text-center ${
                   soundpackSubTab === "mouse"
                     ? "bg-[var(--bg-subtle)] text-[var(--text-main)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
                 }`}
               >
-                Mouse
+                <IconMouse className="w-4 h-4" />
+                <span>Mouse</span>
               </button>
               <button
                 onClick={() => setSoundpackSubTab("settings")}
-                className={`flex-1 py-1.5 px-3 rounded-xl text-xs font-semibold transition cursor-pointer text-center ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition cursor-pointer text-center ${
                   soundpackSubTab === "settings"
                     ? "bg-[var(--bg-subtle)] text-[var(--text-main)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
                 }`}
               >
-                Settings
+                <IconSettings className="w-4 h-4" />
+                <span>Settings</span>
               </button>
             </div>
 
-            {/* Search Bar + "+ New" Button Row (For Keyboard & Mouse Sub-tabs) */}
+            {/* Search Bar + Reload + New Button Row */}
             {soundpackSubTab !== "settings" && (
               <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-[var(--bg-card)] shadow-sm">
+                <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--bg-card)] shadow-xs">
                   <IconSearch className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                   <input
                     type="text"
@@ -651,12 +661,22 @@ export default function App() {
                   />
                 </div>
 
+                {/* Reload Button */}
+                <button
+                  onClick={handleReload}
+                  className="p-2 rounded-xl bg-[var(--bg-card)] hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-main)] shadow-xs transition cursor-pointer shrink-0"
+                  title="Reload soundpacks from disk"
+                >
+                  <IconRefresh className="w-4 h-4" />
+                </button>
+
+                {/* New Button */}
                 <button
                   onClick={() => setShowNewModal(true)}
-                  className="flex items-center gap-1.5 py-2 px-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-sm transition cursor-pointer shrink-0"
+                  className="flex items-center gap-1.5 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-xs transition cursor-pointer shrink-0"
                 >
-                  <IconPlus className="w-4 h-4" />
-                  <span>+ New</span>
+                  <IconPlus className="w-3.5 h-3.5" />
+                  <span>New</span>
                 </button>
               </div>
             )}
@@ -679,7 +699,7 @@ export default function App() {
                 </div>
 
                 {filteredSubList.length === 0 ? (
-                  <div className="rounded-2xl bg-[var(--bg-card)] p-8 text-center shadow-sm space-y-2">
+                  <div className="rounded-xl bg-[var(--bg-card)] p-8 text-center shadow-xs space-y-2">
                     <IconMusic className="w-8 h-8 mx-auto text-[var(--text-muted)] opacity-60" />
                     <div className="text-xs font-medium text-[var(--text-muted)]">
                       No {soundpackSubTab} soundpacks installed yet.
@@ -688,7 +708,7 @@ export default function App() {
                       onClick={() => setShowNewModal(true)}
                       className="text-xs font-semibold text-indigo-400 hover:underline cursor-pointer"
                     >
-                      Click + New to import
+                      Click New to import
                     </button>
                   </div>
                 ) : (
@@ -697,14 +717,14 @@ export default function App() {
                       return (
                         <div
                           key={p.id || p.name}
-                          className="rounded-2xl bg-[var(--bg-card)] p-3.5 flex items-center justify-between shadow-sm"
+                          className="rounded-xl bg-[var(--bg-card)] p-3 flex items-center justify-between shadow-xs"
                         >
                           <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <div className="w-10 h-10 rounded-xl bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center shrink-0">
+                            <div className="w-9 h-9 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-muted)] flex items-center justify-center shrink-0">
                               {p.type === "mouse" ? (
-                                <IconMouse className="w-5 h-5" />
+                                <IconMouse className="w-4 h-4" />
                               ) : (
-                                <IconMusic className="w-5 h-5" />
+                                <IconMusic className="w-4 h-4" />
                               )}
                             </div>
                             <div className="truncate pr-2">
@@ -720,7 +740,7 @@ export default function App() {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               onClick={() => handleOpenFolder(p.name)}
-                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/40 text-[var(--text-muted)] hover:text-[var(--text-main)] text-xs font-medium transition cursor-pointer"
+                              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-zinc-700/40 text-[var(--text-muted)] hover:text-[var(--text-main)] text-xs font-medium transition cursor-pointer"
                               title="Open soundpack folder"
                             >
                               <IconFolderOpen className="w-3.5 h-3.5" />
@@ -729,7 +749,7 @@ export default function App() {
                             {!p.isBundled && (
                               <button
                                 onClick={() => handleDeletePack(p.name)}
-                                className="p-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition cursor-pointer"
+                                className="p-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition cursor-pointer"
                                 title="Delete soundpack"
                               >
                                 <IconTrash className="w-3.5 h-3.5" />
@@ -747,23 +767,23 @@ export default function App() {
             {/* SUB-TAB 3: SOUNDPACK SETTINGS */}
             {soundpackSubTab === "settings" && (
               <div className="space-y-3.5">
-                <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-2">
+                <div className="rounded-xl bg-[var(--bg-card)] p-4 shadow-xs space-y-2">
                   <div className="text-xs font-semibold text-[var(--text-muted)]">
                     Soundpack Storage Path
                   </div>
-                  <div className="text-xs text-[var(--text-muted)] break-all bg-[var(--bg-subtle)] p-2.5 rounded-xl font-mono">
+                  <div className="text-xs text-[var(--text-muted)] break-all bg-[var(--bg-subtle)] p-2.5 rounded-lg font-mono">
                     {state.packsDir || "Default config directory"}
                   </div>
                   <button
                     onClick={() => KeyvibesService.openPacksFolder()}
-                    className="w-full mt-2 py-2 px-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full mt-2 py-2 px-3 rounded-lg bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <IconFolderOpen className="w-4 h-4" />
                     <span>Open Main Soundpacks Folder</span>
                   </button>
                 </div>
 
-                <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-2 text-xs text-[var(--text-muted)]">
+                <div className="rounded-xl bg-[var(--bg-card)] p-4 shadow-xs space-y-2 text-xs text-[var(--text-muted)]">
                   <div className="font-semibold text-[var(--text-main)]">Soundpack Support</div>
                   <p>
                     Keyvibes automatically detects whether an imported soundpack is designed for
