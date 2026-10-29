@@ -1,0 +1,171 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestServiceStateAndMouse(t *testing.T) {
+	svc := newKeyvibesService()
+	globalService = svc
+	var ks KeyvibesService
+
+	state := ks.GetState()
+	if state.Volume != 1.0 {
+		t.Fatalf("expected initial volume 1.0, got %f", state.Volume)
+	}
+	if state.MouseVolume != 1.0 {
+		t.Fatalf("expected initial mouse volume 1.0, got %f", state.MouseVolume)
+	}
+	if !state.CloseToTray {
+		t.Fatal("expected CloseToTray to be true by default")
+	}
+	if state.VolumeBoost {
+		t.Fatal("expected VolumeBoost to be false by default")
+	}
+
+	// Normal volume max is 1.0
+	ks.SetVolume(1.5)
+	state = ks.GetState()
+	if state.Volume != 1.0 {
+		t.Fatalf("expected volume capped at 1.0 without boost, got %f", state.Volume)
+	}
+
+	// Enable volume boost up to 3.0
+	ks.SetVolumeBoost(true)
+	ks.SetVolume(2.5)
+	ks.SetMouseVolume(3.0)
+	state = ks.GetState()
+	if !state.VolumeBoost {
+		t.Fatal("expected VolumeBoost to be true")
+	}
+	if state.Volume != 2.5 {
+		t.Fatalf("expected volume 2.5 with boost, got %f", state.Volume)
+	}
+	if state.MouseVolume != 3.0 {
+		t.Fatalf("expected mouse volume 3.0 with boost, got %f", state.MouseVolume)
+	}
+
+	// Disabling boost clamps volumes back to 1.0
+	ks.SetVolumeBoost(false)
+	state = ks.GetState()
+	if state.VolumeBoost {
+		t.Fatal("expected VolumeBoost to be false")
+	}
+	if state.Volume != 1.0 {
+		t.Fatalf("expected volume clamped back to 1.0, got %f", state.Volume)
+	}
+	if state.MouseVolume != 1.0 {
+		t.Fatalf("expected mouse volume clamped back to 1.0, got %f", state.MouseVolume)
+	}
+
+	ks.SetVolume(0.6)
+	ks.SetMouseVolume(0.4)
+	ks.SetCloseToTray(false)
+	state = ks.GetState()
+	if state.Volume != 0.6 {
+		t.Fatalf("expected volume 0.6, got %f", state.Volume)
+	}
+	if state.MouseVolume != 0.4 {
+		t.Fatalf("expected mouse volume 0.4, got %f", state.MouseVolume)
+	}
+	if state.CloseToTray {
+		t.Fatal("expected CloseToTray to be false")
+	}
+
+	if state.Muted || state.MouseMuted {
+		t.Fatal("expected unmuted initially")
+	}
+
+	ks.ToggleMouseMute()
+	state = ks.GetState()
+	if !state.MouseMuted {
+		t.Fatal("expected mouse muted after toggle")
+	}
+
+	ks.SetMouseMuted(false)
+	state = ks.GetState()
+	if state.MouseMuted {
+		t.Fatal("expected mouse unmuted after SetMouseMuted(false)")
+	}
+}
+
+func TestSettingsPersistence(t *testing.T) {
+	tmpDir := t.TempDir()
+	svc := newKeyvibesService()
+	svc.configDir = tmpDir
+	svc.settingsPath = filepath.Join(tmpDir, "settings.json")
+	globalService = svc
+	var ks KeyvibesService
+
+	ks.SetVolume(0.75)
+	ks.SetMouseVolume(0.65)
+	ks.SetMuted(true)
+	ks.SetCloseToTray(false)
+
+	// Verify file was written to disk
+	if _, err := os.Stat(svc.settingsPath); err != nil {
+		t.Fatalf("settings.json was not written: %v", err)
+	}
+
+	// Create new service instance pointing at the same settings file
+	svc2 := newKeyvibesService()
+	svc2.configDir = tmpDir
+	svc2.settingsPath = filepath.Join(tmpDir, "settings.json")
+	svc2.loadSettings()
+
+	if svc2.volume != 0.75 {
+		t.Fatalf("expected restored volume 0.75, got %f", svc2.volume)
+	}
+	if svc2.mouseVolume != 0.65 {
+		t.Fatalf("expected restored mouse volume 0.65, got %f", svc2.mouseVolume)
+	}
+	if !svc2.muted {
+		t.Fatal("expected restored muted state to be true")
+	}
+	if svc2.closeToTray {
+		t.Fatal("expected restored closeToTray to be false")
+	}
+}
+
+func TestServiceImportPaths(t *testing.T) {
+	tmpDir := t.TempDir()
+	svc := newKeyvibesService()
+	svc.packsDir = filepath.Join(tmpDir, "packs")
+	globalService = svc
+	var ks KeyvibesService
+
+	packDir := filepath.Join(tmpDir, "mock-pack")
+	if err := os.MkdirAll(packDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	configJSON := `{"name": "Mock Pack", "sound": "click.wav", "defines": {"32": [0, 50]}}`
+	if err := os.WriteFile(filepath.Join(packDir, "config.json"), []byte(configJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	count := ks.ImportPaths([]string{packDir})
+	if count != 1 {
+		t.Fatalf("expected 1 imported pack, got %d", count)
+	}
+
+	state := ks.GetState()
+	found := false
+	for _, p := range state.Packs {
+		if p.Name == "Mock Pack" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("imported pack not found in state: %+v", state.Packs)
+	}
+
+	if !ks.SelectPack("Mock Pack") {
+		t.Fatal("failed to select Mock Pack")
+	}
+	if !ks.SelectMousePack("Mock Pack") {
+		t.Fatal("failed to select Mock Mouse Pack")
+	}
+}

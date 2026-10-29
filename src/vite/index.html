@@ -1,22 +1,13 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>keyvibes</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" type="image/png" href="../../resources/icon.png" />
+    <title>Keyvibes</title>
   </head>
-  <body>
-    <main>
-      <h1>keyvibes</h1>
-      <p class="muted">Go ↔ TypeScript, fully typed.</p>
-      <form id="greet">
-        <input id="name" placeholder="Your name" autocomplete="off" autofocus />
-        <button type="submit">Greet</button>
-      </form>
-      <p id="greeting" class="card"></p>
-      <p class="muted"><span id="info"></span> · <span id="clock">--:--:--</span></p>
-    </main>
-    <script type="module" src="./main.ts"></script>
+  <body class="bg-background text-foreground select-none overflow-hidden antialiased">
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
   </body>
 </html>

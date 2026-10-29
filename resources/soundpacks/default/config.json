@@ -1,0 +1,12 @@
+{
+  "id": "keyvibes-default",
+  "name": "Keyvibes Default Mechanical",
+  "author": "Keyvibes",
+  "key_define_type": "single",
+  "sound": "click.wav",
+  "defines": {
+    "32": [0, 40],
+    "default": [0, 40]
+  },
+  "version": 1
+}

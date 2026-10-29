@@ -4,27 +4,109 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
-/** SystemInfo describes the machine the app runs on. */
-export interface SystemInfo {
-  os: string;
-  arch: string;
-  goVersion: string;
+/** AppStateDTO is sent to the frontend. */
+export interface AppStateDTO {
+  packs: PackInfo[];
+  selectedPackName: string;
+  volume: number;
+  muted: boolean;
+  mouseVolume: number;
+  mouseMuted: boolean;
+  selectedMousePackName: string;
+  closeToTray: boolean;
+  volumeBoost: boolean;
+  packsDir: string;
+}
+
+/** PackInfo describes a soundpack for the frontend. */
+export interface PackInfo {
+  id: string;
+  name: string;
+  author: string;
+  version: number;
+  keyCount: number;
+  isActive: boolean;
 }
 
 // ---- Services ----
 
-/**
- * Greeter is callable from the frontend: `mygo generate` turns its methods
- * into typed TypeScript functions in src/vite/mygo.ts.
- */
-export const Greeter = {
-  /** Greet returns a greeting for name. */
-  greet(name: string): Promise<string> {
-    return call("Greeter.Greet", name);
+/** KeyvibesService exposes methods callable from the frontend. */
+export const KeyvibesService = {
+  /** CloseWindow closes the window or hides it to the tray. */
+  closeWindow(): Promise<void> {
+    return call("KeyvibesService.CloseWindow");
   },
-  /** Info returns information about the system. */
-  info(): Promise<SystemInfo> {
-    return call("Greeter.Info");
+  /** GetState returns the current application state. */
+  getState(): Promise<AppStateDTO> {
+    return call("KeyvibesService.GetState");
+  },
+  /** ImportArchives shows a native file dialog to select .zip or .mvs files. */
+  importArchives(): Promise<number> {
+    return call("KeyvibesService.ImportArchives");
+  },
+  /** ImportFolder shows a native folder dialog to import an uncompressed soundpack. */
+  importFolder(): Promise<number> {
+    return call("KeyvibesService.ImportFolder");
+  },
+  /** ImportPaths imports file paths directly (for drag-and-drop). */
+  importPaths(paths: string[]): Promise<number> {
+    return call("KeyvibesService.ImportPaths", paths);
+  },
+  /** MinimizeWindow minimizes the application window. */
+  minimizeWindow(): Promise<void> {
+    return call("KeyvibesService.MinimizeWindow");
+  },
+  /** OpenPacksFolder reveals the soundpacks directory in the OS file explorer. */
+  openPacksFolder(): Promise<void> {
+    return call("KeyvibesService.OpenPacksFolder");
+  },
+  /** SelectMousePack chooses a mouse soundpack by name. */
+  selectMousePack(name: string): Promise<boolean> {
+    return call("KeyvibesService.SelectMousePack", name);
+  },
+  /** SelectPack chooses a keyboard soundpack by name. */
+  selectPack(name: string): Promise<boolean> {
+    return call("KeyvibesService.SelectPack", name);
+  },
+  /** SetCloseToTray configures whether the close button minimizes to tray. */
+  setCloseToTray(enabled: boolean): Promise<void> {
+    return call("KeyvibesService.SetCloseToTray", enabled);
+  },
+  /** SetMouseMuted sets the mouse mute state. */
+  setMouseMuted(m: boolean): Promise<void> {
+    return call("KeyvibesService.SetMouseMuted", m);
+  },
+  /** SetMouseVolume adjusts mouse click volume. */
+  setMouseVolume(vol: number): Promise<void> {
+    return call("KeyvibesService.SetMouseVolume", vol);
+  },
+  /** SetMuted sets the master mute state. */
+  setMuted(m: boolean): Promise<void> {
+    return call("KeyvibesService.SetMuted", m);
+  },
+  /** SetVolume adjusts master keyboard volume. */
+  setVolume(vol: number): Promise<void> {
+    return call("KeyvibesService.SetVolume", vol);
+  },
+  /** SetVolumeBoost toggles 300% volume amplification. */
+  setVolumeBoost(enabled: boolean): Promise<void> {
+    return call("KeyvibesService.SetVolumeBoost", enabled);
+  },
+  /** TestMouseSound plays a test sound for mouse click. */
+  testMouseSound(btn: string): Promise<void> {
+    return call("KeyvibesService.TestMouseSound", btn);
+  },
+  /** TestSound plays a test sound for a key code. */
+  testSound(key: string): Promise<void> {
+    return call("KeyvibesService.TestSound", key);
+  },
+  /** ToggleMouseMute inverts mouse mute state. */
+  toggleMouseMute(): Promise<boolean> {
+    return call("KeyvibesService.ToggleMouseMute");
+  },
+  /** ToggleMute inverts master mute state. */
+  toggleMute(): Promise<boolean> {
+    return call("KeyvibesService.ToggleMute");
   },
 } as const;
 
@@ -32,6 +114,6 @@ export const Greeter = {
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
-  /** Tick is sent to the page every second. */
-  tick: event<string>("tick"),
+  /** StateEvent is emitted to the frontend when state changes. */
+  stateChanged: event<AppStateDTO>("stateChanged"),
 } as const;
