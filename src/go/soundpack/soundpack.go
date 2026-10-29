@@ -20,11 +20,12 @@ type Segment struct {
 	DurationMs int
 }
 
-// Soundpack represents a loaded keyboard sound profile.
+// Soundpack represents a loaded keyboard or mouse sound profile.
 type Soundpack struct {
 	ID       string
 	Name     string
 	Author   string
+	Type     string // "keyboard" or "mouse"
 	Version  int
 	BasePath string
 	Keys     map[string][]Segment
@@ -36,6 +37,7 @@ type RawV1Config struct {
 	Name          string                     `json:"name"`
 	KeyDefineType string                     `json:"key_define_type"` // "single" or "multi"
 	Sound         string                     `json:"sound"`
+	SoundpackType string                     `json:"soundpack_type"`
 	Defines       map[string]json.RawMessage `json:"defines"`
 	Version       int                        `json:"version"`
 }
@@ -47,6 +49,7 @@ type RawV2Config struct {
 	Author           string              `json:"author"`
 	DefinitionMethod string              `json:"definition_method"`
 	AudioFile        string              `json:"audio_file"`
+	SoundpackType    string              `json:"soundpack_type"`
 	Definitions      map[string]V2KeyDef `json:"definitions"`
 	Defs             map[string]V2KeyDef `json:"defs"`
 	ConfigVersion    string              `json:"config_version"`
@@ -112,9 +115,15 @@ func Parse(basePath string, rawData []byte) (*Soundpack, error) {
 }
 
 func parseV1(basePath string, v1 *RawV1Config) (*Soundpack, error) {
+	packType := "keyboard"
+	if strings.Contains(strings.ToLower(v1.SoundpackType), "mouse") || strings.Contains(strings.ToLower(basePath), "mouse") {
+		packType = "mouse"
+	}
+
 	pack := &Soundpack{
 		ID:       v1.ID,
 		Name:     v1.Name,
+		Type:     packType,
 		Version:  1,
 		BasePath: basePath,
 		Keys:     make(map[string][]Segment),
@@ -170,7 +179,6 @@ func parseV1(basePath string, v1 *RawV1Config) (*Soundpack, error) {
 		}
 
 		if len(segs) > 0 {
-			// Register under both numeric code and standard key name
 			normKey := normalizeKey(key)
 			code := KeyToCode(normKey)
 			name := CodeToKey(normKey)
@@ -189,21 +197,37 @@ func parseV1(basePath string, v1 *RawV1Config) (*Soundpack, error) {
 }
 
 func parseV2(basePath string, v2 *RawV2Config) (*Soundpack, error) {
+	defs := v2.Definitions
+	if len(defs) == 0 {
+		defs = v2.Defs
+	}
+
+	// Detect soundpack type: keyboard vs mouse
+	packType := "keyboard"
+	lowerType := strings.ToLower(v2.SoundpackType)
+	if strings.Contains(lowerType, "mouse") || strings.Contains(strings.ToLower(basePath), "mouse") {
+		packType = "mouse"
+	} else {
+		for k := range defs {
+			lk := strings.ToLower(k)
+			if strings.Contains(lk, "mouse") {
+				packType = "mouse"
+				break
+			}
+		}
+	}
+
 	pack := &Soundpack{
 		ID:       v2.ID,
 		Name:     v2.Name,
 		Author:   v2.Author,
+		Type:     packType,
 		Version:  2,
 		BasePath: basePath,
 		Keys:     make(map[string][]Segment),
 	}
 	if pack.ID == "" {
 		pack.ID = filepath.Base(basePath)
-	}
-
-	defs := v2.Definitions
-	if len(defs) == 0 {
-		defs = v2.Defs
 	}
 
 	for key, def := range defs {
@@ -228,7 +252,6 @@ func parseV2(basePath string, v2 *RawV2Config) (*Soundpack, error) {
 		}
 
 		if len(segs) > 0 {
-			// Register under both W3C name (e.g. "keya") and numeric code (e.g. "65")
 			normKey := normalizeKey(key)
 			code := KeyToCode(normKey)
 			name := CodeToKey(normKey)
@@ -289,7 +312,8 @@ func CheckSoundpack(dir string) (*Soundpack, error) {
 	return pack, nil
 }
 
-// ExtractZip extracts a zip or .mvs archive into a dedicated subfolder under targetDir.
+// ExtractZip extracts a zip or .mvs archive into targetDir.
+// If the archive contains multiple soundpacks (e.g. MOUSE/ and KB/ subfolders), all are extracted.
 func ExtractZip(zipPath string, targetDir string) (string, error) {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
@@ -297,33 +321,82 @@ func ExtractZip(zipPath string, targetDir string) (string, error) {
 	}
 	defer r.Close()
 
+	// Check if zip contains multiple config.json files in subdirectories
+	var configFiles []string
+	for _, f := range r.File {
+		clean := filepath.ToSlash(f.Name)
+		if strings.HasSuffix(clean, "config.json") {
+			configFiles = append(configFiles, clean)
+		}
+	}
+
 	base := filepath.Base(zipPath)
 	packName := strings.TrimSuffix(base, filepath.Ext(base))
 	packName = sanitizeName(packName)
 
-	dest := filepath.Join(targetDir, packName)
-	if err := os.MkdirAll(dest, 0755); err != nil {
-		return "", err
+	// If single soundpack in zip
+	if len(configFiles) <= 1 {
+		dest := filepath.Join(targetDir, packName)
+		if err := os.MkdirAll(dest, 0755); err != nil {
+			return "", err
+		}
+
+		commonPrefix := findCommonPrefix(r.File)
+
+		for _, f := range r.File {
+			clean := filepath.Clean(f.Name)
+			if strings.HasPrefix(clean, "..") {
+				continue
+			}
+
+			rel := clean
+			if commonPrefix != "" {
+				rel = strings.TrimPrefix(rel, commonPrefix)
+				rel = strings.TrimPrefix(rel, "/")
+			}
+			if rel == "" || rel == "." {
+				continue
+			}
+
+			path := filepath.Join(dest, rel)
+			if f.FileInfo().IsDir() {
+				_ = os.MkdirAll(path, 0755)
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+				return "", err
+			}
+			out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
+			if err != nil {
+				return "", err
+			}
+			rc, err := f.Open()
+			if err != nil {
+				out.Close()
+				return "", err
+			}
+			_, err = io.Copy(out, rc)
+			rc.Close()
+			out.Close()
+			if err != nil {
+				return "", err
+			}
+		}
+
+		pack, err := CheckSoundpack(dest)
+		if err != nil {
+			return dest, nil
+		}
+		return pack.BasePath, nil
 	}
 
-	commonPrefix := findCommonPrefix(r.File)
-
+	// Archive with multiple soundpack folders (e.g. MOUSE/... and KB/...)
 	for _, f := range r.File {
 		clean := filepath.Clean(f.Name)
 		if strings.HasPrefix(clean, "..") {
 			continue
 		}
-
-		rel := clean
-		if commonPrefix != "" {
-			rel = strings.TrimPrefix(rel, commonPrefix)
-			rel = strings.TrimPrefix(rel, "/")
-		}
-		if rel == "" || rel == "." {
-			continue
-		}
-
-		path := filepath.Join(dest, rel)
+		path := filepath.Join(targetDir, clean)
 		if f.FileInfo().IsDir() {
 			_ = os.MkdirAll(path, 0755)
 			continue
@@ -348,12 +421,7 @@ func ExtractZip(zipPath string, targetDir string) (string, error) {
 		}
 	}
 
-	pack, err := CheckSoundpack(dest)
-	if err != nil {
-		return dest, nil
-	}
-
-	return pack.BasePath, nil
+	return targetDir, nil
 }
 
 func findCommonPrefix(files []*zip.File) string {
@@ -392,7 +460,7 @@ func sanitizeName(name string) string {
 	return res
 }
 
-// DiscoverSoundpacks scans a directory for all valid soundpack folders.
+// DiscoverSoundpacks scans a directory (and subdirectories up to 2 levels) for valid soundpack folders.
 func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 	if err := os.MkdirAll(packsDir, 0755); err != nil {
 		return nil, err
@@ -409,9 +477,23 @@ func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 			continue
 		}
 		dir := filepath.Join(packsDir, e.Name())
+
+		// Check if dir itself is a soundpack
 		pack, err := CheckSoundpack(dir)
 		if err == nil {
 			packs = append(packs, pack)
+			continue
+		}
+
+		// Also check subdirectories (e.g. MOUSE/... or KB/...)
+		subs, _ := os.ReadDir(dir)
+		for _, sub := range subs {
+			if sub.IsDir() {
+				subDir := filepath.Join(dir, sub.Name())
+				if subPack, errSub := CheckSoundpack(subDir); errSub == nil {
+					packs = append(packs, subPack)
+				}
+			}
 		}
 	}
 
@@ -422,6 +504,12 @@ func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 func KeyToCode(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
 	switch name {
+	case "mouseleft", "mouse_left":
+		return "mouse_left"
+	case "mouseright", "mouse_right":
+		return "mouse_right"
+	case "mousemiddle", "mouse_middle":
+		return "mouse_middle"
 	case "backspace":
 		return "8"
 	case "tab":
@@ -471,7 +559,6 @@ func KeyToCode(name string) string {
 	case "quote":
 		return "222"
 	default:
-		// Letters: "keya" or "a" -> 65
 		if strings.HasPrefix(name, "key") && len(name) == 4 {
 			c := name[3]
 			if c >= 'a' && c <= 'z' {
@@ -481,7 +568,6 @@ func KeyToCode(name string) string {
 		if len(name) == 1 && name[0] >= 'a' && name[0] <= 'z' {
 			return strconv.Itoa(int(name[0] - 'a' + 65))
 		}
-		// Digits: "digit0" or "0" -> 48
 		if strings.HasPrefix(name, "digit") && len(name) == 6 {
 			return strconv.Itoa(int(name[5]))
 		}
@@ -496,6 +582,12 @@ func KeyToCode(name string) string {
 func CodeToKey(code string) string {
 	code = strings.TrimSpace(code)
 	switch code {
+	case "mouse_left", "mouseleft":
+		return "mouse_left"
+	case "mouse_right", "mouseright":
+		return "mouse_right"
+	case "mouse_middle", "mousemiddle":
+		return "mouse_middle"
 	case "8":
 		return "backspace"
 	case "9":
@@ -545,7 +637,6 @@ func CodeToKey(code string) string {
 	case "222":
 		return "quote"
 	default:
-		// Letters 65-90 -> keya-keyz
 		if n, err := strconv.Atoi(code); err == nil {
 			if n >= 65 && n <= 90 {
 				return fmt.Sprintf("key%c", rune(n-65+'a'))

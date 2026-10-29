@@ -22,6 +22,7 @@ type PackInfo struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Author    string `json:"author"`
+	Type      string `json:"type"` // "keyboard" or "mouse"
 	Version   int    `json:"version"`
 	KeyCount  int    `json:"keyCount"`
 	IsActive  bool   `json:"isActive"`
@@ -181,35 +182,58 @@ func (s *KeyvibesService) refreshPacks() {
 	}
 	s.packs = deduped
 	allPacks = deduped
+
 	if len(allPacks) > 0 {
-		foundKey := false
+		// Separate keyboard and mouse soundpack lists
+		var kbPacks []*soundpack.Soundpack
+		var mousePacks []*soundpack.Soundpack
 		for _, p := range allPacks {
-			if p.Name == s.selected {
-				foundKey = true
-				s.currentPack = p
-				_ = s.engine.LoadPack(p)
-				break
+			if p.Type == "mouse" {
+				mousePacks = append(mousePacks, p)
+			} else {
+				kbPacks = append(kbPacks, p)
 			}
-		}
-		if !foundKey {
-			s.selected = allPacks[0].Name
-			s.currentPack = allPacks[0]
-			_ = s.engine.LoadPack(allPacks[0])
 		}
 
-		foundMouse := false
-		for _, p := range allPacks {
-			if p.Name == s.selectedMousePack {
-				foundMouse = true
-				s.currentMousePack = p
-				_ = s.engine.LoadMousePack(p)
-				break
+		// Keyboard soundpack selection
+		if len(kbPacks) > 0 {
+			foundKey := false
+			for _, p := range kbPacks {
+				if p.Name == s.selected {
+					foundKey = true
+					s.currentPack = p
+					_ = s.engine.LoadPack(p)
+					break
+				}
+			}
+			if !foundKey {
+				s.selected = kbPacks[0].Name
+				s.currentPack = kbPacks[0]
+				_ = s.engine.LoadPack(kbPacks[0])
 			}
 		}
-		if !foundMouse {
-			s.selectedMousePack = allPacks[0].Name
-			s.currentMousePack = allPacks[0]
-			_ = s.engine.LoadMousePack(allPacks[0])
+
+		// Mouse soundpack selection
+		if len(mousePacks) > 0 {
+			foundMouse := false
+			for _, p := range mousePacks {
+				if p.Name == s.selectedMousePack {
+					foundMouse = true
+					s.currentMousePack = p
+					_ = s.engine.LoadMousePack(p)
+					break
+				}
+			}
+			if !foundMouse {
+				s.selectedMousePack = mousePacks[0].Name
+				s.currentMousePack = mousePacks[0]
+				_ = s.engine.LoadMousePack(mousePacks[0])
+			}
+		} else if len(kbPacks) > 0 {
+			// Fallback mouse to default if no mouse packs
+			s.selectedMousePack = kbPacks[0].Name
+			s.currentMousePack = kbPacks[0]
+			_ = s.engine.LoadMousePack(kbPacks[0])
 		}
 	}
 }
@@ -267,9 +291,10 @@ func (KeyvibesService) GetState() AppStateDTO {
 			ID:        p.ID,
 			Name:      p.Name,
 			Author:    p.Author,
+			Type:      p.Type,
 			Version:   p.Version,
 			KeyCount:  len(p.Keys),
-			IsActive:  p.Name == s.selected,
+			IsActive:  p.Name == s.selected || p.Name == s.selectedMousePack,
 			IsBundled: isBundled,
 		})
 	}
@@ -493,7 +518,6 @@ func (KeyvibesService) DeleteSoundpack(packName string) bool {
 
 	for _, p := range s.packs {
 		if p.Name == packName {
-			// Do not delete bundled resource pack
 			if strings.Contains(p.BasePath, "resources/soundpacks") {
 				return false
 			}
@@ -637,7 +661,6 @@ func main() {
 	mygo.Bind(KeyvibesService{})
 
 	mygo.App.WhenReady(func() {
-		// Fixed comfortable portrait window size (460x740 DIPs)
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Keyvibes",
 			Width:           460,
@@ -654,7 +677,6 @@ func main() {
 		w.SetSize(460, 740)
 		globalService.window = w
 
-		// Prevent window destruction on close when close-to-tray is enabled
 		w.OnClose(func(e *mygo.CloseEvent) {
 			if globalService.closeToTray {
 				e.PreventDefault()

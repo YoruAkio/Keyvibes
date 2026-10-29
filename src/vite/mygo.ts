@@ -23,6 +23,8 @@ export interface PackInfo {
   id: string;
   name: string;
   author: string;
+  /** "keyboard" or "mouse" */
+  type: string;
   version: number;
   keyCount: number;
   isActive: boolean;
