@@ -99,13 +99,11 @@ func LoadFromDir(dirPath string) (*Soundpack, error) {
 func Parse(basePath string, rawData []byte) (*Soundpack, error) {
 	data := sanitizeJSON(rawData)
 
-	// Check if V2 format
 	var v2 RawV2Config
 	if err := json.Unmarshal(data, &v2); err == nil && (len(v2.Definitions) > 0 || len(v2.Defs) > 0 || v2.ConfigVersion == "2") {
 		return parseV2(basePath, &v2)
 	}
 
-	// Fallback to V1 format
 	var v1 RawV1Config
 	if err := json.Unmarshal(data, &v1); err == nil && v1.Name != "" {
 		return parseV1(basePath, &v1)
@@ -202,7 +200,6 @@ func parseV2(basePath string, v2 *RawV2Config) (*Soundpack, error) {
 		defs = v2.Defs
 	}
 
-	// Detect soundpack type: keyboard vs mouse
 	packType := "keyboard"
 	lowerType := strings.ToLower(v2.SoundpackType)
 	if strings.Contains(lowerType, "mouse") || strings.Contains(strings.ToLower(basePath), "mouse") {
@@ -312,136 +309,128 @@ func CheckSoundpack(dir string) (*Soundpack, error) {
 	return pack, nil
 }
 
-// ExtractZip extracts a zip or .mvs archive into targetDir.
-// If the archive contains multiple soundpacks (e.g. MOUSE/ and KB/ subfolders), all are extracted.
-func ExtractZip(zipPath string, targetDir string) (string, error) {
+// ExtractZipArchive extracts archives, flattening wrapper directories and routing packs to appropriate destinations.
+func ExtractZipArchive(zipPath, kbTargetDir, mouseTargetDir string) (int, error) {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return "", fmt.Errorf("opening zip: %w", err)
+		return 0, fmt.Errorf("opening zip: %w", err)
 	}
 	defer r.Close()
 
-	// Check if zip contains multiple config.json files in subdirectories
-	var configFiles []string
+	// Locate all config.json files inside the archive
+	type packLocation struct {
+		prefix    string // directory prefix in zip containing this pack's files
+		folder    string // clean folder name for the extracted pack
+		isMouse   bool
+		allFiles  []*zip.File
+	}
+
+	var foundPacks []packLocation
+
 	for _, f := range r.File {
 		clean := filepath.ToSlash(f.Name)
-		if strings.HasSuffix(clean, "config.json") {
-			configFiles = append(configFiles, clean)
+		if strings.HasSuffix(clean, "/config.json") || clean == "config.json" {
+			prefix := ""
+			folder := ""
+			if clean == "config.json" {
+				base := filepath.Base(zipPath)
+				folder = sanitizeName(strings.TrimSuffix(base, filepath.Ext(base)))
+			} else {
+				dirPath := strings.TrimSuffix(clean, "/config.json")
+				parts := strings.Split(dirPath, "/")
+				folder = sanitizeName(parts[len(parts)-1])
+				prefix = dirPath + "/"
+			}
+
+			// Read config.json to detect pack type
+			rc, err := f.Open()
+			isMouse := false
+			if err == nil {
+				data, _ := io.ReadAll(rc)
+				rc.Close()
+				sData := string(data)
+				if strings.Contains(strings.ToLower(sData), `"mouse`) || strings.Contains(strings.ToLower(clean), "mouse") {
+					isMouse = true
+				}
+			}
+
+			foundPacks = append(foundPacks, packLocation{
+				prefix:  prefix,
+				folder:  folder,
+				isMouse: isMouse,
+			})
 		}
 	}
 
-	base := filepath.Base(zipPath)
-	packName := strings.TrimSuffix(base, filepath.Ext(base))
-	packName = sanitizeName(packName)
+	if len(foundPacks) == 0 {
+		return 0, fmt.Errorf("no config.json found in archive")
+	}
 
-	// If single soundpack in zip
-	if len(configFiles) <= 1 {
-		dest := filepath.Join(targetDir, packName)
-		if err := os.MkdirAll(dest, 0755); err != nil {
-			return "", err
+	// Match files to their corresponding pack
+	for _, f := range r.File {
+		clean := filepath.ToSlash(f.Name)
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		for i := range foundPacks {
+			p := &foundPacks[i]
+			if p.prefix == "" || strings.HasPrefix(clean, p.prefix) {
+				p.allFiles = append(p.allFiles, f)
+			}
+		}
+	}
+
+	extractedCount := 0
+	for _, p := range foundPacks {
+		destBase := kbTargetDir
+		if p.isMouse {
+			destBase = mouseTargetDir
 		}
 
-		commonPrefix := findCommonPrefix(r.File)
+		packDest := filepath.Join(destBase, p.folder)
+		_ = os.MkdirAll(packDest, 0755)
 
-		for _, f := range r.File {
-			clean := filepath.Clean(f.Name)
-			if strings.HasPrefix(clean, "..") {
+		for _, f := range p.allFiles {
+			clean := filepath.ToSlash(f.Name)
+			rel := strings.TrimPrefix(clean, p.prefix)
+			if rel == "" || strings.HasPrefix(rel, "..") {
 				continue
 			}
 
-			rel := clean
-			if commonPrefix != "" {
-				rel = strings.TrimPrefix(rel, commonPrefix)
-				rel = strings.TrimPrefix(rel, "/")
-			}
-			if rel == "" || rel == "." {
-				continue
-			}
+			outPath := filepath.Join(packDest, filepath.FromSlash(rel))
+			_ = os.MkdirAll(filepath.Dir(outPath), 0755)
 
-			path := filepath.Join(dest, rel)
-			if f.FileInfo().IsDir() {
-				_ = os.MkdirAll(path, 0755)
-				continue
-			}
-			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-				return "", err
-			}
-			out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-			if err != nil {
-				return "", err
-			}
 			rc, err := f.Open()
 			if err != nil {
-				out.Close()
-				return "", err
+				continue
 			}
-			_, err = io.Copy(out, rc)
-			rc.Close()
-			out.Close()
+			out, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
 			if err != nil {
-				return "", err
+				rc.Close()
+				continue
 			}
-		}
-
-		pack, err := CheckSoundpack(dest)
-		if err != nil {
-			return dest, nil
-		}
-		return pack.BasePath, nil
-	}
-
-	// Archive with multiple soundpack folders (e.g. MOUSE/... and KB/...)
-	for _, f := range r.File {
-		clean := filepath.Clean(f.Name)
-		if strings.HasPrefix(clean, "..") {
-			continue
-		}
-		path := filepath.Join(targetDir, clean)
-		if f.FileInfo().IsDir() {
-			_ = os.MkdirAll(path, 0755)
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return "", err
-		}
-		out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode())
-		if err != nil {
-			return "", err
-		}
-		rc, err := f.Open()
-		if err != nil {
+			_, _ = io.Copy(out, rc)
 			out.Close()
-			return "", err
+			rc.Close()
 		}
-		_, err = io.Copy(out, rc)
-		rc.Close()
-		out.Close()
-		if err != nil {
-			return "", err
+
+		if _, err := CheckSoundpack(packDest); err == nil {
+			extractedCount++
 		}
 	}
 
-	return targetDir, nil
+	return extractedCount, nil
 }
 
-func findCommonPrefix(files []*zip.File) string {
-	if len(files) == 0 {
-		return ""
+// ExtractZip extracts single zip archive to targetDir (backward compatibility for tests).
+func ExtractZip(zipPath string, targetDir string) (string, error) {
+	count, err := ExtractZipArchive(zipPath, targetDir, targetDir)
+	if err != nil || count == 0 {
+		return targetDir, err
 	}
-	var prefix string
-	first := filepath.ToSlash(files[0].Name)
-	parts := strings.Split(first, "/")
-	if len(parts) > 1 && parts[0] != "" {
-		prefix = parts[0] + "/"
-		for _, f := range files {
-			slash := filepath.ToSlash(f.Name)
-			if !strings.HasPrefix(slash, prefix) {
-				return ""
-			}
-		}
-		return prefix
-	}
-	return ""
+	base := filepath.Base(zipPath)
+	packName := sanitizeName(strings.TrimSuffix(base, filepath.Ext(base)))
+	return filepath.Join(targetDir, packName), nil
 }
 
 func sanitizeName(name string) string {
@@ -460,7 +449,7 @@ func sanitizeName(name string) string {
 	return res
 }
 
-// DiscoverSoundpacks scans a directory (and subdirectories up to 2 levels) for valid soundpack folders.
+// DiscoverSoundpacks scans a directory for valid soundpack folders.
 func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 	if err := os.MkdirAll(packsDir, 0755); err != nil {
 		return nil, err
@@ -478,22 +467,9 @@ func DiscoverSoundpacks(packsDir string) ([]*Soundpack, error) {
 		}
 		dir := filepath.Join(packsDir, e.Name())
 
-		// Check if dir itself is a soundpack
 		pack, err := CheckSoundpack(dir)
 		if err == nil {
 			packs = append(packs, pack)
-			continue
-		}
-
-		// Also check subdirectories (e.g. MOUSE/... or KB/...)
-		subs, _ := os.ReadDir(dir)
-		for _, sub := range subs {
-			if sub.IsDir() {
-				subDir := filepath.Join(dir, sub.Name())
-				if subPack, errSub := CheckSoundpack(subDir); errSub == nil {
-					packs = append(packs, subPack)
-				}
-			}
 		}
 	}
 

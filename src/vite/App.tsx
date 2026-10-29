@@ -35,11 +35,13 @@ function SoundCardSelect({
   packs,
   onSelect,
   isMouse,
+  onEmptyClick,
 }: {
   selectedPack?: PackInfo;
   packs: PackInfo[];
   onSelect: (name: string) => void;
   isMouse?: boolean;
+  onEmptyClick?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -60,6 +62,29 @@ function SoundCardSelect({
     }
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [open]);
+
+  if (packs.length === 0) {
+    return (
+      <div
+        onClick={onEmptyClick}
+        className="rounded-2xl bg-[var(--bg-card)] p-3.5 flex items-center justify-between shadow-sm hover:bg-[var(--bg-subtle)] transition cursor-pointer select-none"
+      >
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="w-11 h-11 rounded-xl bg-[var(--bg-subtle)] flex items-center justify-center shrink-0 text-[var(--text-muted)] opacity-60">
+            {isMouse ? <IconMouse className="w-5 h-5" /> : <IconMusic className="w-5 h-5" />}
+          </div>
+          <div className="truncate pr-2">
+            <div className="text-sm font-semibold text-[var(--text-main)] truncate">
+              No Soundpack installed
+            </div>
+            <div className="text-xs text-[var(--text-muted)] truncate">
+              Click to install in Sound Pack tab
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const filteredPacks = packs.filter((p) => {
     const q = search.toLowerCase().trim();
@@ -162,6 +187,7 @@ export default function App() {
   const [soundpackSubTab, setSoundpackSubTab] = useState<SoundpackSubTab>("keyboard");
   const [soundpackSearch, setSoundpackSearch] = useState<string>("");
   const [showNewModal, setShowNewModal] = useState<boolean>(false);
+  const [packToDelete, setPackToDelete] = useState<string | null>(null);
 
   const [state, setState] = useState<AppStateDTO>({
     packs: [],
@@ -173,7 +199,8 @@ export default function App() {
     selectedMousePackName: "",
     closeToTray: true,
     volumeBoost: false,
-    packsDir: "",
+    keyboardPacksDir: "",
+    mousePacksDir: "",
   });
   const [isDark, setIsDark] = useState<boolean>(true);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -266,21 +293,25 @@ export default function App() {
   };
 
   const handleImportArchives = async () => {
-    const count = await KeyvibesService.importArchives();
+    setShowNewModal(false);
+    const count = await KeyvibesService.importArchives(soundpackSubTab);
     if (count > 0) {
       setFeedbackMsg(`Imported ${count} soundpack(s)`);
-      setShowNewModal(false);
-      setTimeout(() => setFeedbackMsg(""), 3000);
+    } else {
+      setFeedbackMsg("No valid soundpack imported");
     }
+    setTimeout(() => setFeedbackMsg(""), 3000);
   };
 
   const handleImportFolder = async () => {
-    const count = await KeyvibesService.importFolder();
+    setShowNewModal(false);
+    const count = await KeyvibesService.importFolder(soundpackSubTab);
     if (count > 0) {
-      setFeedbackMsg(`Imported folder soundpack`);
-      setShowNewModal(false);
-      setTimeout(() => setFeedbackMsg(""), 3000);
+      setFeedbackMsg("Imported folder soundpack");
+    } else {
+      setFeedbackMsg("No valid soundpack imported");
     }
+    setTimeout(() => setFeedbackMsg(""), 3000);
   };
 
   const handleOpenFolder = (packName: string) => {
@@ -293,10 +324,13 @@ export default function App() {
     setTimeout(() => setFeedbackMsg(""), 2500);
   };
 
-  const handleDeletePack = async (packName: string) => {
-    const ok = await KeyvibesService.deleteSoundpack(packName);
+  const handleConfirmDelete = async () => {
+    if (!packToDelete) return;
+    const name = packToDelete;
+    setPackToDelete(null);
+    const ok = await KeyvibesService.deleteSoundpack(name);
     if (ok) {
-      setFeedbackMsg(`Deleted ${packName}`);
+      setFeedbackMsg(`Deleted ${name}`);
       setTimeout(() => setFeedbackMsg(""), 2500);
     }
   };
@@ -326,7 +360,7 @@ export default function App() {
       .filter((p): p is string => Boolean(p));
 
     if (paths.length > 0) {
-      const count = await KeyvibesService.importPaths(paths);
+      const count = await KeyvibesService.importPaths(paths, soundpackSubTab);
       if (count > 0) {
         setFeedbackMsg(`Imported ${count} pack(s) via drop`);
         setShowNewModal(false);
@@ -422,6 +456,48 @@ export default function App() {
         </div>
       )}
 
+      {/* Delete Confirmation Modal */}
+      {packToDelete && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-5 animate-fade-in"
+          onClick={() => setPackToDelete(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[var(--bg-card)] p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-1">
+              <h2 className="text-sm font-bold text-[var(--text-main)]">Delete Soundpack</h2>
+              <button
+                onClick={() => setPackToDelete(null)}
+                className="p-1 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-main)] transition cursor-pointer"
+              >
+                <IconX className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+              Are you sure you want to delete <span className="font-semibold text-[var(--text-main)]">"{packToDelete}"</span>? This action cannot be undone.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                onClick={() => setPackToDelete(null)}
+                className="py-1.5 px-3.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/40 text-xs font-semibold text-[var(--text-main)] transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                className="py-1.5 px-3.5 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-semibold text-white shadow-xs transition cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Window Title Header with Top-Right Action Menu (Lighter than background) */}
       <div className="bg-[var(--bg-card)] px-5 pt-3 pb-2.5 flex items-center justify-between text-xs text-[var(--text-muted)] font-medium shadow-xs">
         <div className="flex items-center gap-2">
@@ -455,17 +531,15 @@ export default function App() {
       </div>
 
       {/* Main Tab Views */}
-      <div className="flex-1 overflow-y-auto px-5 pb-20 pt-1 space-y-4">
+      <div className="flex-1 overflow-y-auto px-5 pb-20 pt-5 space-y-4">
         {/* TAB 1: HOME */}
         {activeTab === "home" && (
           <div className="space-y-4">
             {/* Framed Brand Banner (Home Tab only) */}
-            <div className="py-1">
-              <div className="w-full rounded-2xl bg-[var(--bg-card)] py-6 px-4 text-center shadow-sm">
-                <h1 className="text-3xl font-extrabold tracking-tight text-indigo-500">
-                  Keyvibes
-                </h1>
-              </div>
+            <div className="w-full rounded-2xl bg-[var(--bg-card)] py-6 px-4 text-center shadow-sm">
+              <h1 className="text-3xl font-extrabold tracking-tight text-indigo-500">
+                Keyvibes
+              </h1>
             </div>
 
             {/* KEYBOARD SECTION */}
@@ -489,6 +563,10 @@ export default function App() {
                 selectedPack={currentKeyPack}
                 packs={keyboardPacks}
                 onSelect={handleSelectPack}
+                onEmptyClick={() => {
+                  setActiveTab("soundpacks");
+                  setSoundpackSubTab("keyboard");
+                }}
               />
 
               {/* Keyboard Volume Slider */}
@@ -539,9 +617,13 @@ export default function App() {
               {/* Clickable Mouse Soundpack Card */}
               <SoundCardSelect
                 selectedPack={currentMousePack}
-                packs={mousePacks.length > 0 ? mousePacks : state.packs}
+                packs={mousePacks}
                 onSelect={handleSelectMousePack}
                 isMouse={true}
+                onEmptyClick={() => {
+                  setActiveTab("soundpacks");
+                  setSoundpackSubTab("mouse");
+                }}
               />
 
               {/* Mouse Volume Slider */}
@@ -690,7 +772,7 @@ export default function App() {
                     {filteredSubList.length})
                   </span>
                   <button
-                    onClick={() => KeyvibesService.openPacksFolder()}
+                    onClick={() => KeyvibesService.openPacksFolder(soundpackSubTab)}
                     className="flex items-center gap-1 hover:text-[var(--text-main)] transition cursor-pointer"
                   >
                     <IconFolderOpen className="w-3.5 h-3.5" />
@@ -698,7 +780,26 @@ export default function App() {
                   </button>
                 </div>
 
-                {filteredSubList.length === 0 ? (
+                {state.packs.length === 0 ? (
+                  <div className="rounded-xl bg-[var(--bg-card)] p-8 text-center shadow-xs space-y-3">
+                    <IconMusic className="w-10 h-10 mx-auto text-[var(--text-muted)] opacity-60" />
+                    <div>
+                      <div className="text-sm font-semibold text-[var(--text-main)]">
+                        No soundpacks are installed
+                      </div>
+                      <div className="text-xs text-[var(--text-muted)] mt-1 max-w-xs mx-auto">
+                        Please install or import a soundpack to start using Keyvibes.
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setShowNewModal(true)}
+                      className="inline-flex items-center gap-1.5 py-2 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-xs transition cursor-pointer"
+                    >
+                      <IconPlus className="w-4 h-4" />
+                      <span>Add Soundpack</span>
+                    </button>
+                  </div>
+                ) : filteredSubList.length === 0 ? (
                   <div className="rounded-xl bg-[var(--bg-card)] p-8 text-center shadow-xs space-y-2">
                     <IconMusic className="w-8 h-8 mx-auto text-[var(--text-muted)] opacity-60" />
                     <div className="text-xs font-medium text-[var(--text-muted)]">
@@ -746,15 +847,13 @@ export default function App() {
                               <IconFolderOpen className="w-3.5 h-3.5" />
                               <span>Open</span>
                             </button>
-                            {!p.isBundled && (
-                              <button
-                                onClick={() => handleDeletePack(p.name)}
-                                className="p-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition cursor-pointer"
-                                title="Delete soundpack"
-                              >
-                                <IconTrash className="w-3.5 h-3.5" />
-                              </button>
-                            )}
+                            <button
+                              onClick={() => setPackToDelete(p.name)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-subtle)] hover:bg-red-500/20 text-[var(--text-muted)] hover:text-red-400 transition cursor-pointer"
+                              title="Delete soundpack"
+                            >
+                              <IconTrash className="w-3.5 h-3.5" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -767,27 +866,44 @@ export default function App() {
             {/* SUB-TAB 3: SOUNDPACK SETTINGS */}
             {soundpackSubTab === "settings" && (
               <div className="space-y-3.5">
-                <div className="rounded-xl bg-[var(--bg-card)] p-4 shadow-xs space-y-2">
-                  <div className="text-xs font-semibold text-[var(--text-muted)]">
-                    Soundpack Storage Path
+                <div className="rounded-xl bg-[var(--bg-card)] p-4 shadow-xs space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-semibold text-[var(--text-muted)]">
+                      Keyboard Soundpacks Directory
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] break-all bg-[var(--bg-subtle)] p-2 rounded-lg font-mono">
+                      {state.keyboardPacksDir}
+                    </div>
+                    <button
+                      onClick={() => KeyvibesService.openPacksFolder("keyboard")}
+                      className="w-full py-2 px-3 rounded-lg bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <IconFolderOpen className="w-4 h-4" />
+                      <span>Open Keyboard Soundpacks</span>
+                    </button>
                   </div>
-                  <div className="text-xs text-[var(--text-muted)] break-all bg-[var(--bg-subtle)] p-2.5 rounded-lg font-mono">
-                    {state.packsDir || "Default config directory"}
+
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-xs font-semibold text-[var(--text-muted)]">
+                      Mouse Soundpacks Directory
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] break-all bg-[var(--bg-subtle)] p-2 rounded-lg font-mono">
+                      {state.mousePacksDir}
+                    </div>
+                    <button
+                      onClick={() => KeyvibesService.openPacksFolder("mouse")}
+                      className="w-full py-2 px-3 rounded-lg bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <IconFolderOpen className="w-4 h-4" />
+                      <span>Open Mouse Soundpacks</span>
+                    </button>
                   </div>
-                  <button
-                    onClick={() => KeyvibesService.openPacksFolder()}
-                    className="w-full mt-2 py-2 px-3 rounded-lg bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <IconFolderOpen className="w-4 h-4" />
-                    <span>Open Main Soundpacks Folder</span>
-                  </button>
                 </div>
 
                 <div className="rounded-xl bg-[var(--bg-card)] p-4 shadow-xs space-y-2 text-xs text-[var(--text-muted)]">
                   <div className="font-semibold text-[var(--text-main)]">Soundpack Support</div>
                   <p>
-                    Keyvibes automatically detects whether an imported soundpack is designed for
-                    Keyboard or Mouse based on its configuration and audio mappings.
+                    Keyboard packs are stored in your soundpacks folder, and mouse click packs in your mousepacks folder. Keyvibes automatically loads both categories.
                   </p>
                 </div>
               </div>
@@ -889,20 +1005,32 @@ export default function App() {
             </div>
 
             {/* Soundpacks Location */}
-            <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-2">
+            <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-3">
               <div className="text-xs font-semibold text-[var(--text-muted)]">
                 Data Storage
               </div>
-              <div className="text-xs text-[var(--text-muted)] break-all bg-[var(--bg-subtle)] p-2.5 rounded-xl font-mono">
-                {state.packsDir || "Default config directory"}
+              <div className="space-y-2">
+                <button
+                  onClick={() => KeyvibesService.openPacksFolder("keyboard")}
+                  className="w-full py-2.5 px-3.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <IconKeyboard className="w-4 h-4 text-indigo-400" />
+                    <span>Keyboard Soundpacks (~/.local/share/keyvibes/soundpacks)</span>
+                  </span>
+                  <IconFolderOpen className="w-4 h-4 text-[var(--text-muted)]" />
+                </button>
+                <button
+                  onClick={() => KeyvibesService.openPacksFolder("mouse")}
+                  className="w-full py-2.5 px-3.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <IconMouse className="w-4 h-4 text-indigo-400" />
+                    <span>Mouse Soundpacks (~/.local/share/keyvibes/mousepacks)</span>
+                  </span>
+                  <IconFolderOpen className="w-4 h-4 text-[var(--text-muted)]" />
+                </button>
               </div>
-              <button
-                onClick={() => KeyvibesService.openPacksFolder()}
-                className="w-full mt-2 py-2 px-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <IconFolderOpen className="w-4 h-4" />
-                <span>Open Folder in File Explorer</span>
-              </button>
             </div>
 
             {/* About */}

@@ -15,7 +15,8 @@ export interface AppStateDTO {
   selectedMousePackName: string;
   closeToTray: boolean;
   volumeBoost: boolean;
-  packsDir: string;
+  keyboardPacksDir: string;
+  mousePacksDir: string;
 }
 
 /** PackInfo describes a soundpack for the frontend. */
@@ -39,7 +40,7 @@ export const KeyvibesService = {
   closeWindow(): Promise<void> {
     return call("KeyvibesService.CloseWindow");
   },
-  /** DeleteSoundpack removes a user installed soundpack folder. */
+  /** DeleteSoundpack physically removes all matching soundpack folders from disk. */
   deleteSoundpack(packName: string): Promise<boolean> {
     return call("KeyvibesService.DeleteSoundpack", packName);
   },
@@ -48,24 +49,24 @@ export const KeyvibesService = {
     return call("KeyvibesService.GetState");
   },
   /** ImportArchives shows a native file dialog to select .zip or .mvs files. */
-  importArchives(): Promise<number> {
-    return call("KeyvibesService.ImportArchives");
+  importArchives(targetType: string): Promise<number> {
+    return call("KeyvibesService.ImportArchives", targetType);
   },
   /** ImportFolder shows a native folder dialog to import an uncompressed soundpack. */
-  importFolder(): Promise<number> {
-    return call("KeyvibesService.ImportFolder");
+  importFolder(targetType: string): Promise<number> {
+    return call("KeyvibesService.ImportFolder", targetType);
   },
   /** ImportPaths imports file paths directly (for drag-and-drop). */
-  importPaths(paths: string[]): Promise<number> {
-    return call("KeyvibesService.ImportPaths", paths);
+  importPaths(paths: string[], targetType: string): Promise<number> {
+    return call("KeyvibesService.ImportPaths", paths, targetType);
   },
   /** MinimizeWindow minimizes the application window. */
   minimizeWindow(): Promise<void> {
     return call("KeyvibesService.MinimizeWindow");
   },
-  /** OpenPacksFolder reveals the soundpacks directory in the OS file explorer. */
-  openPacksFolder(): Promise<void> {
-    return call("KeyvibesService.OpenPacksFolder");
+  /** OpenPacksFolder reveals the keyboard or mouse soundpacks directory in the OS file explorer. */
+  openPacksFolder(targetType: string): Promise<void> {
+    return call("KeyvibesService.OpenPacksFolder", targetType);
   },
   /** OpenSoundpackFolder opens the folder of a specific soundpack in the file explorer. */
   openSoundpackFolder(packName: string): Promise<void> {

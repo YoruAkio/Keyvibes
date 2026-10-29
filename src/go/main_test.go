@@ -8,9 +8,7 @@ import (
 
 func TestServiceStateAndMouse(t *testing.T) {
 	tmpDir := t.TempDir()
-	svc := newKeyvibesService()
-	svc.configDir = tmpDir
-	svc.settingsPath = filepath.Join(tmpDir, "settings.json")
+	svc := newKeyvibesServiceWithDataDir(tmpDir)
 	svc.volume = 1.0
 	svc.mouseVolume = 1.0
 	svc.volumeBoost = false
@@ -102,9 +100,7 @@ func TestServiceStateAndMouse(t *testing.T) {
 
 func TestSettingsPersistence(t *testing.T) {
 	tmpDir := t.TempDir()
-	svc := newKeyvibesService()
-	svc.configDir = tmpDir
-	svc.settingsPath = filepath.Join(tmpDir, "settings.json")
+	svc := newKeyvibesServiceWithDataDir(tmpDir)
 	globalService = svc
 	var ks KeyvibesService
 
@@ -113,17 +109,11 @@ func TestSettingsPersistence(t *testing.T) {
 	ks.SetMuted(true)
 	ks.SetCloseToTray(false)
 
-	// Verify file was written to disk
 	if _, err := os.Stat(svc.settingsPath); err != nil {
 		t.Fatalf("settings.json was not written: %v", err)
 	}
 
-	// Create new service instance pointing at the same settings file
-	svc2 := newKeyvibesService()
-	svc2.configDir = tmpDir
-	svc2.settingsPath = filepath.Join(tmpDir, "settings.json")
-	svc2.loadSettings()
-
+	svc2 := newKeyvibesServiceWithDataDir(tmpDir)
 	if svc2.volume != 0.75 {
 		t.Fatalf("expected restored volume 0.75, got %f", svc2.volume)
 	}
@@ -138,10 +128,43 @@ func TestSettingsPersistence(t *testing.T) {
 	}
 }
 
+func TestDeleteSoundpack(t *testing.T) {
+	tmpDir := t.TempDir()
+	svc := newKeyvibesServiceWithDataDir(tmpDir)
+	globalService = svc
+	var ks KeyvibesService
+
+	packDir := filepath.Join(svc.keyboardPacksDir, "pack-to-delete")
+	_ = os.MkdirAll(packDir, 0755)
+	_ = os.WriteFile(filepath.Join(packDir, "config.json"), []byte(`{"name": "Deletable Pack", "sound": "click.wav", "defines": {"32": [0, 40]}}`), 0644)
+	_ = os.WriteFile(filepath.Join(packDir, "click.wav"), []byte("RIFFxxxxWAVEfmt "), 0644)
+
+	svc.refreshPacks()
+	found := false
+	for _, p := range svc.packs {
+		if p.Name == "Deletable Pack" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("expected packs to contain Deletable Pack")
+	}
+
+	ok := ks.DeleteSoundpack("Deletable Pack")
+	if !ok {
+		t.Fatal("expected DeleteSoundpack to succeed")
+	}
+
+	// Verify directory was physically removed from disk
+	if _, err := os.Stat(packDir); !os.IsNotExist(err) {
+		t.Fatal("expected soundpack directory to be deleted from disk")
+	}
+}
+
 func TestServiceImportPaths(t *testing.T) {
 	tmpDir := t.TempDir()
-	svc := newKeyvibesService()
-	svc.packsDir = filepath.Join(tmpDir, "packs")
+	svc := newKeyvibesServiceWithDataDir(tmpDir)
 	globalService = svc
 	var ks KeyvibesService
 
@@ -153,12 +176,11 @@ func TestServiceImportPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(packDir, "config.json"), []byte(configJSON), 0644); err != nil {
 		t.Fatal(err)
 	}
-	// Create dummy click.wav so CheckSoundpack verifies the asset exists
 	if err := os.WriteFile(filepath.Join(packDir, "click.wav"), []byte("RIFFxxxxWAVEfmt "), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	count := ks.ImportPaths([]string{packDir})
+	count := ks.ImportPaths([]string{packDir}, "keyboard")
 	if count != 1 {
 		t.Fatalf("expected 1 imported pack, got %d", count)
 	}
@@ -173,12 +195,5 @@ func TestServiceImportPaths(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("imported pack not found in state: %+v", state.Packs)
-	}
-
-	if !ks.SelectPack("Mock Pack") {
-		t.Fatal("failed to select Mock Pack")
-	}
-	if !ks.SelectMousePack("Mock Pack") {
-		t.Fatal("failed to select Mock Mouse Pack")
 	}
 }

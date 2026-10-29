@@ -40,7 +40,8 @@ type AppStateDTO struct {
 	SelectedMousePackName string     `json:"selectedMousePackName"`
 	CloseToTray           bool       `json:"closeToTray"`
 	VolumeBoost           bool       `json:"volumeBoost"`
-	PacksDir              string     `json:"packsDir"`
+	KeyboardPacksDir      string     `json:"keyboardPacksDir"`
+	MousePacksDir         string     `json:"mousePacksDir"`
 }
 
 // AppSettings represents persistent saved user preferences.
@@ -61,9 +62,10 @@ var StateEvent = mygo.NewEvent[AppStateDTO]("stateChanged")
 // KeyvibesService exposes methods callable from the frontend.
 type KeyvibesService struct {
 	mu                sync.Mutex
-	configDir         string
+	dataDir           string
 	settingsPath      string
-	packsDir          string
+	keyboardPacksDir  string
+	mousePacksDir     string
 	packs             []*soundpack.Soundpack
 	currentPack       *soundpack.Soundpack
 	selected          string
@@ -82,31 +84,89 @@ type KeyvibesService struct {
 
 var globalService *KeyvibesService
 
-func newKeyvibesService() *KeyvibesService {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		configDir = os.TempDir()
+// getDataDir returns the standard application data folder per OS:
+// - Linux: ~/.local/share/keyvibes
+// - macOS: ~/Library/Application Support/keyvibes
+// - Windows: %APPDATA%\keyvibes
+func getDataDir() string {
+	switch runtime.GOOS {
+	case "windows":
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			dir = os.TempDir()
+		}
+		return filepath.Join(dir, "keyvibes")
+	case "darwin":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return filepath.Join(os.TempDir(), "keyvibes")
+		}
+		return filepath.Join(home, "Library", "Application Support", "keyvibes")
+	default:
+		// Linux/Unix XDG data home
+		if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+			return filepath.Join(xdg, "keyvibes")
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return filepath.Join(os.TempDir(), "keyvibes")
+		}
+		return filepath.Join(home, ".local", "share", "keyvibes")
 	}
-	appDir := filepath.Join(configDir, "keyvibes")
-	packsDir := filepath.Join(appDir, "soundpacks")
-	_ = os.MkdirAll(packsDir, 0755)
+}
+
+func newKeyvibesService() *KeyvibesService {
+	return newKeyvibesServiceWithDataDir(getDataDir())
+}
+
+func newKeyvibesServiceWithDataDir(baseDir string) *KeyvibesService {
+	kbDir := filepath.Join(baseDir, "soundpacks")
+	mouseDir := filepath.Join(baseDir, "mousepacks")
+	_ = os.MkdirAll(kbDir, 0755)
+	_ = os.MkdirAll(mouseDir, 0755)
 
 	svc := &KeyvibesService{
-		configDir:    appDir,
-		settingsPath: filepath.Join(appDir, "settings.json"),
-		packsDir:     packsDir,
-		volume:       1.0,
-		mouseVolume:  1.0,
-		closeToTray:  true,
-		volumeBoost:  false,
-		engine:       audio.GetEngine(),
+		dataDir:          baseDir,
+		settingsPath:     filepath.Join(baseDir, "settings.json"),
+		keyboardPacksDir: kbDir,
+		mousePacksDir:    mouseDir,
+		volume:           1.0,
+		mouseVolume:      1.0,
+		closeToTray:      true,
+		volumeBoost:      false,
+		engine:           audio.GetEngine(),
 	}
+
+	// Seed default soundpacks if directories are empty
+	svc.seedDefaults()
 
 	svc.loadSettings()
 	svc.engine.SetVolume(svc.volume)
 	svc.engine.SetMouseVolume(svc.mouseVolume)
 	svc.refreshPacks()
 	return svc
+}
+
+// seedDefaults copies bundled default soundpacks into user soundpack directories on first run
+func (s *KeyvibesService) seedDefaults() {
+	bundledDirs := []string{"resources/soundpacks", "../../resources/soundpacks"}
+	for _, bdir := range bundledDirs {
+		defaultKb := filepath.Join(bdir, "Keyvibes Default Mechanical")
+		targetKb := filepath.Join(s.keyboardPacksDir, "Keyvibes Default Mechanical")
+		if _, err := os.Stat(defaultKb); err == nil {
+			if _, err := os.Stat(targetKb); os.IsNotExist(err) {
+				_ = copyDir(defaultKb, targetKb)
+			}
+		}
+
+		defaultMouse := filepath.Join(bdir, "Keyvibes Default Mouse")
+		targetMouse := filepath.Join(s.mousePacksDir, "Keyvibes Default Mouse")
+		if _, err := os.Stat(defaultMouse); err == nil {
+			if _, err := os.Stat(targetMouse); os.IsNotExist(err) {
+				_ = copyDir(defaultMouse, targetMouse)
+			}
+		}
+	}
 }
 
 func (s *KeyvibesService) loadSettings() {
@@ -130,10 +190,10 @@ func (s *KeyvibesService) loadSettings() {
 	s.mouseMuted = cfg.MouseMuted
 	s.closeToTray = cfg.CloseToTray
 	s.volumeBoost = cfg.VolumeBoost
-	if cfg.SelectedKeyboardPack != "" {
+	if cfg.SelectedKeyboardPack != "" && cfg.SelectedKeyboardPack != "Mock Pack" {
 		s.selected = cfg.SelectedKeyboardPack
 	}
-	if cfg.SelectedMousePack != "" {
+	if cfg.SelectedMousePack != "" && cfg.SelectedMousePack != "Mock Pack" {
 		s.selectedMousePack = cfg.SelectedMousePack
 	}
 }
@@ -159,16 +219,20 @@ func (s *KeyvibesService) saveSettings() {
 func (s *KeyvibesService) refreshPacks() {
 	var allPacks []*soundpack.Soundpack
 
-	bundledDirs := []string{"resources/soundpacks", "../../resources/soundpacks"}
-	for _, bdir := range bundledDirs {
-		if bundled, err := soundpack.DiscoverSoundpacks(bdir); err == nil && len(bundled) > 0 {
-			allPacks = append(allPacks, bundled...)
-			break
+	// Discover keyboard soundpacks from keyboardPacksDir
+	if kbPacks, err := soundpack.DiscoverSoundpacks(s.keyboardPacksDir); err == nil {
+		for _, p := range kbPacks {
+			p.Type = "keyboard"
+			allPacks = append(allPacks, p)
 		}
 	}
 
-	if userPacks, err := soundpack.DiscoverSoundpacks(s.packsDir); err == nil {
-		allPacks = append(allPacks, userPacks...)
+	// Discover mouse soundpacks from mousePacksDir
+	if mousePacks, err := soundpack.DiscoverSoundpacks(s.mousePacksDir); err == nil {
+		for _, p := range mousePacks {
+			p.Type = "mouse"
+			allPacks = append(allPacks, p)
+		}
 	}
 
 	// Deduplicate soundpacks by name
@@ -183,58 +247,57 @@ func (s *KeyvibesService) refreshPacks() {
 	s.packs = deduped
 	allPacks = deduped
 
-	if len(allPacks) > 0 {
-		// Separate keyboard and mouse soundpack lists
-		var kbPacks []*soundpack.Soundpack
-		var mousePacks []*soundpack.Soundpack
-		for _, p := range allPacks {
-			if p.Type == "mouse" {
-				mousePacks = append(mousePacks, p)
-			} else {
-				kbPacks = append(kbPacks, p)
-			}
+	// Separate keyboard and mouse soundpack lists
+	var kbPacks []*soundpack.Soundpack
+	var mousePacks []*soundpack.Soundpack
+	for _, p := range allPacks {
+		if p.Type == "mouse" {
+			mousePacks = append(mousePacks, p)
+		} else {
+			kbPacks = append(kbPacks, p)
 		}
+	}
 
-		// Keyboard soundpack selection
-		if len(kbPacks) > 0 {
-			foundKey := false
-			for _, p := range kbPacks {
-				if p.Name == s.selected {
-					foundKey = true
-					s.currentPack = p
-					_ = s.engine.LoadPack(p)
-					break
-				}
-			}
-			if !foundKey {
-				s.selected = kbPacks[0].Name
-				s.currentPack = kbPacks[0]
-				_ = s.engine.LoadPack(kbPacks[0])
+	// Active Keyboard soundpack selection
+	if len(kbPacks) > 0 {
+		foundKey := false
+		for _, p := range kbPacks {
+			if p.Name == s.selected {
+				foundKey = true
+				s.currentPack = p
+				_ = s.engine.LoadPack(p)
+				break
 			}
 		}
+		if !foundKey {
+			s.selected = kbPacks[0].Name
+			s.currentPack = kbPacks[0]
+			_ = s.engine.LoadPack(kbPacks[0])
+		}
+	} else {
+		s.selected = ""
+		s.currentPack = nil
+	}
 
-		// Mouse soundpack selection
-		if len(mousePacks) > 0 {
-			foundMouse := false
-			for _, p := range mousePacks {
-				if p.Name == s.selectedMousePack {
-					foundMouse = true
-					s.currentMousePack = p
-					_ = s.engine.LoadMousePack(p)
-					break
-				}
+	// Active Mouse soundpack selection
+	if len(mousePacks) > 0 {
+		foundMouse := false
+		for _, p := range mousePacks {
+			if p.Name == s.selectedMousePack {
+				foundMouse = true
+				s.currentMousePack = p
+				_ = s.engine.LoadMousePack(p)
+				break
 			}
-			if !foundMouse {
-				s.selectedMousePack = mousePacks[0].Name
-				s.currentMousePack = mousePacks[0]
-				_ = s.engine.LoadMousePack(mousePacks[0])
-			}
-		} else if len(kbPacks) > 0 {
-			// Fallback mouse to default if no mouse packs
-			s.selectedMousePack = kbPacks[0].Name
-			s.currentMousePack = kbPacks[0]
-			_ = s.engine.LoadMousePack(kbPacks[0])
 		}
+		if !foundMouse {
+			s.selectedMousePack = mousePacks[0].Name
+			s.currentMousePack = mousePacks[0]
+			_ = s.engine.LoadMousePack(mousePacks[0])
+		}
+	} else {
+		s.selectedMousePack = ""
+		s.currentMousePack = nil
 	}
 }
 
@@ -286,7 +349,6 @@ func (KeyvibesService) GetState() AppStateDTO {
 
 	var packInfos []PackInfo
 	for _, p := range s.packs {
-		isBundled := strings.Contains(p.BasePath, "resources/soundpacks")
 		packInfos = append(packInfos, PackInfo{
 			ID:        p.ID,
 			Name:      p.Name,
@@ -295,7 +357,7 @@ func (KeyvibesService) GetState() AppStateDTO {
 			Version:   p.Version,
 			KeyCount:  len(p.Keys),
 			IsActive:  p.Name == s.selected || p.Name == s.selectedMousePack,
-			IsBundled: isBundled,
+			IsBundled: false,
 		})
 	}
 
@@ -309,7 +371,8 @@ func (KeyvibesService) GetState() AppStateDTO {
 		SelectedMousePackName: s.selectedMousePack,
 		CloseToTray:           s.closeToTray,
 		VolumeBoost:           s.volumeBoost,
-		PacksDir:              s.packsDir,
+		KeyboardPacksDir:      s.keyboardPacksDir,
+		MousePacksDir:         s.mousePacksDir,
 	}
 }
 
@@ -425,7 +488,7 @@ func (KeyvibesService) SelectPack(name string) bool {
 			s.selected = name
 			s.currentPack = p
 			_ = s.engine.LoadPack(p)
-			go s.emitChange()
+			s.emitChange()
 			return true
 		}
 	}
@@ -443,7 +506,7 @@ func (KeyvibesService) SelectMousePack(name string) bool {
 			s.selectedMousePack = name
 			s.currentMousePack = p
 			_ = s.engine.LoadMousePack(p)
-			go s.emitChange()
+			s.emitChange()
 			return true
 		}
 	}
@@ -498,7 +561,7 @@ func (KeyvibesService) SetCloseToTray(enabled bool) {
 func (KeyvibesService) OpenSoundpackFolder(packName string) {
 	s := globalService
 	s.mu.Lock()
-	targetDir := s.packsDir
+	targetDir := s.keyboardPacksDir
 	for _, p := range s.packs {
 		if p.Name == packName {
 			targetDir = p.BasePath
@@ -510,22 +573,24 @@ func (KeyvibesService) OpenSoundpackFolder(packName string) {
 	openFolder(targetDir)
 }
 
-// DeleteSoundpack removes a user installed soundpack folder.
+// DeleteSoundpack physically removes all matching soundpack folders from disk.
 func (KeyvibesService) DeleteSoundpack(packName string) bool {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	deleted := false
 	for _, p := range s.packs {
 		if p.Name == packName {
-			if strings.Contains(p.BasePath, "resources/soundpacks") {
-				return false
-			}
 			_ = os.RemoveAll(p.BasePath)
-			s.refreshPacks()
-			go s.emitChange()
-			return true
+			deleted = true
 		}
+	}
+
+	if deleted {
+		s.refreshPacks()
+		s.emitChange()
+		return true
 	}
 	return false
 }
@@ -542,7 +607,7 @@ func (KeyvibesService) ReloadSoundpacks() int {
 }
 
 // ImportArchives shows a native file dialog to select .zip or .mvs files.
-func (KeyvibesService) ImportArchives() int {
+func (KeyvibesService) ImportArchives(targetType string) int {
 	s := globalService
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:    "Select Soundpack Archives",
@@ -554,11 +619,11 @@ func (KeyvibesService) ImportArchives() int {
 	if err != nil || len(paths) == 0 {
 		return 0
 	}
-	return s.importPaths(paths)
+	return s.importPaths(paths, targetType)
 }
 
 // ImportFolder shows a native folder dialog to import an uncompressed soundpack.
-func (KeyvibesService) ImportFolder() int {
+func (KeyvibesService) ImportFolder(targetType string) int {
 	s := globalService
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:     "Select Soundpack Folder",
@@ -567,28 +632,34 @@ func (KeyvibesService) ImportFolder() int {
 	if err != nil || len(paths) == 0 {
 		return 0
 	}
-	return s.importPaths(paths)
+	return s.importPaths(paths, targetType)
 }
 
 // ImportPaths imports file paths directly (for drag-and-drop).
-func (KeyvibesService) ImportPaths(paths []string) int {
-	return globalService.importPaths(paths)
+func (KeyvibesService) ImportPaths(paths []string, targetType string) int {
+	return globalService.importPaths(paths, targetType)
 }
 
-func (s *KeyvibesService) importPaths(paths []string) int {
+func (s *KeyvibesService) importPaths(paths []string, targetType string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	destDir := s.keyboardPacksDir
+	if strings.EqualFold(targetType, "mouse") {
+		destDir = s.mousePacksDir
+	}
 
 	imported := 0
 	for _, p := range paths {
 		ext := strings.ToLower(filepath.Ext(p))
 		if ext == ".zip" || ext == ".mvs" {
-			if _, err := soundpack.ExtractZip(p, s.packsDir); err == nil {
-				imported++
+			count, err := soundpack.ExtractZipArchive(p, s.keyboardPacksDir, s.mousePacksDir)
+			if err == nil && count > 0 {
+				imported += count
 			}
 		} else {
 			if stat, err := os.Stat(p); err == nil && stat.IsDir() {
-				dest := filepath.Join(s.packsDir, filepath.Base(p))
+				dest := filepath.Join(destDir, filepath.Base(p))
 				if err := copyDir(p, dest); err == nil {
 					if _, err := soundpack.CheckSoundpack(dest); err == nil {
 						imported++
@@ -600,17 +671,22 @@ func (s *KeyvibesService) importPaths(paths []string) int {
 
 	if imported > 0 {
 		s.refreshPacks()
-		go s.emitChange()
+		s.emitChange()
 	}
 	return imported
 }
 
-// OpenPacksFolder reveals the soundpacks directory in the OS file explorer.
-func (KeyvibesService) OpenPacksFolder() {
-	openFolder(globalService.packsDir)
+// OpenPacksFolder reveals the keyboard or mouse soundpacks directory in the OS file explorer.
+func (KeyvibesService) OpenPacksFolder(targetType string) {
+	dir := globalService.keyboardPacksDir
+	if strings.EqualFold(targetType, "mouse") {
+		dir = globalService.mousePacksDir
+	}
+	openFolder(dir)
 }
 
 func openFolder(dir string) {
+	_ = os.MkdirAll(dir, 0755)
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -672,6 +748,7 @@ func main() {
 	mygo.Bind(KeyvibesService{})
 
 	mygo.App.WhenReady(func() {
+		// Fixed comfortable portrait window size (460x740 DIPs)
 		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Keyvibes",
 			Width:           460,
