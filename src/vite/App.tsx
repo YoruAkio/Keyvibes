@@ -514,7 +514,7 @@ export default function App() {
       {/* Window Title Header with Top-Right Action Menu (Lighter than background) */}
       <div className="bg-[var(--bg-card)] px-5 pt-3 pb-2.5 flex items-center justify-between text-xs text-[var(--text-muted)] font-medium shadow-xs">
         <div className="flex items-center gap-2">
-          <img src={appIcon} alt="Keyvibes" className="w-4 h-4 rounded-xs shrink-0" />
+          <img src={appIcon} alt="Keyvibes" className="w-5 h-5 rounded-xs shrink-0" />
           <span className="font-semibold text-[var(--text-main)]">Keyvibes</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
             v{APP_VERSION}
