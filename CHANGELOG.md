@@ -4,6 +4,17 @@ All notable changes to Keyvibes will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.2] - 2026-12-12
+
+### Changed
+
+- Replaced `resources/icon.png` with the resized 512x512 Keyvibes icon and embedded it directly into the binary.
+
+### Fixed
+
+- Fixed missing Waybar tray and taskbar icons on Wayland by setting `g_set_prgname("keyvibes")` and loading the embedded icon for both the window and system tray.
+- Fixed tray **Quit** being blocked by Close to Tray, and ensured the tray indicator and input listener clean up on exit.
+
 ## [0.5.1] - 2026-12-12
 
 ### Fixed
