@@ -107,11 +107,16 @@ func TestSettingsPersistence(t *testing.T) {
 	ks.SetVolume(0.75)
 	ks.SetMouseVolume(0.65)
 	ks.SetMuted(true)
+	ks.SetMouseMuted(true)
 	ks.SetCloseToTray(false)
 
 	if _, err := os.Stat(svc.settingsPath); err != nil {
 		t.Fatalf("settings.json was not written: %v", err)
 	}
+
+	// simulate fresh process where the audio engine starts unmuted
+	svc.engine.SetMuted(false)
+	svc.engine.SetMouseMuted(false)
 
 	svc2 := newKeyvibesServiceWithDataDir(tmpDir)
 	if svc2.volume != 0.75 {
@@ -123,8 +128,29 @@ func TestSettingsPersistence(t *testing.T) {
 	if !svc2.muted {
 		t.Fatal("expected restored muted state to be true")
 	}
+	if !svc2.mouseMuted {
+		t.Fatal("expected restored mouseMuted state to be true")
+	}
+	if !svc2.engine.IsMuted() {
+		t.Fatal("expected audio engine muted state to match restored setting")
+	}
+	if !svc2.engine.IsMouseMuted() {
+		t.Fatal("expected audio engine mouseMuted state to match restored setting")
+	}
 	if svc2.closeToTray {
 		t.Fatal("expected restored closeToTray to be false")
+	}
+
+	// verify explicit zero volumes persist across restarts
+	globalService = svc2
+	ks.SetVolume(0)
+	ks.SetMouseVolume(0)
+	svc3 := newKeyvibesServiceWithDataDir(tmpDir)
+	if svc3.volume != 0 {
+		t.Fatalf("expected restored zero volume, got %f", svc3.volume)
+	}
+	if svc3.mouseVolume != 0 {
+		t.Fatalf("expected restored zero mouse volume, got %f", svc3.mouseVolume)
 	}
 }
 

@@ -144,6 +144,8 @@ func newKeyvibesServiceWithDataDir(baseDir string) *KeyvibesService {
 	svc.loadSettings()
 	svc.engine.SetVolume(svc.volume)
 	svc.engine.SetMouseVolume(svc.mouseVolume)
+	svc.engine.SetMuted(svc.muted)
+	svc.engine.SetMouseMuted(svc.mouseMuted)
 	svc.refreshPacks()
 	return svc
 }
@@ -176,16 +178,25 @@ func (s *KeyvibesService) loadSettings() {
 		return
 	}
 
-	var cfg AppSettings
+	var cfg struct {
+		SelectedKeyboardPack string   `json:"selectedKeyboardPack"`
+		SelectedMousePack    string   `json:"selectedMousePack"`
+		Volume               *float64 `json:"volume"`
+		MouseVolume          *float64 `json:"mouseVolume"`
+		Muted                bool     `json:"muted"`
+		MouseMuted           bool     `json:"mouseMuted"`
+		CloseToTray          bool     `json:"closeToTray"`
+		VolumeBoost          bool     `json:"volumeBoost"`
+	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return
 	}
 
-	if cfg.Volume > 0 {
-		s.volume = cfg.Volume
+	if cfg.Volume != nil && *cfg.Volume >= 0 {
+		s.volume = *cfg.Volume
 	}
-	if cfg.MouseVolume > 0 {
-		s.mouseVolume = cfg.MouseVolume
+	if cfg.MouseVolume != nil && *cfg.MouseVolume >= 0 {
+		s.mouseVolume = *cfg.MouseVolume
 	}
 	s.muted = cfg.Muted
 	s.mouseMuted = cfg.MouseMuted

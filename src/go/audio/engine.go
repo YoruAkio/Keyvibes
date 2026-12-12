@@ -205,6 +205,9 @@ func (e *Engine) PlayKey(keyName string) {
 
 	vol := e.volume
 	e.mu.RUnlock()
+	if vol <= 0 {
+		return
+	}
 
 	idx := 0
 	if len(slices) > 1 {
@@ -256,6 +259,9 @@ func (e *Engine) PlayMouse(btn string) {
 
 	vol := e.mouseVolume
 	e.mu.RUnlock()
+	if vol <= 0 {
+		return
+	}
 
 	idx := 0
 	if len(slices) > 1 {
@@ -306,6 +312,20 @@ func (e *Engine) SetMouseMuted(m bool) {
 	e.mu.Lock()
 	e.mouseMuted = m
 	e.mu.Unlock()
+}
+
+// IsMuted reports whether master playback is muted.
+func (e *Engine) IsMuted() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.muted
+}
+
+// IsMouseMuted reports whether mouse playback is muted.
+func (e *Engine) IsMouseMuted() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.mouseMuted
 }
 
 // ToggleMute switches master mute on/off.
