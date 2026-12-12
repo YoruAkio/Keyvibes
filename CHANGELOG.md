@@ -4,6 +4,13 @@ All notable changes to Keyvibes will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.4] - 2026-12-12
+
+### Changed
+
+- Capitalized the application display name (`Name=Keyvibes`) in `mygo.config.ts` so Linux launchers list **Keyvibes** instead of `keyvibes`.
+- Simplified the Settings Updates card descriptions to plain user-facing text.
+
 ## [0.5.3] - 2026-12-12
 
 ### Changed
