@@ -3,7 +3,12 @@ import { defineConfig } from "mygo-cli";
 export default defineConfig({
   name: "keyvibes",
   identifier: "com.example.keyvibes",
-  version: "0.1.4",
+  version: "0.5.0",
+  updates: {
+    publicKey: "2/sqti0GxDz+owYJMY8z18rhDdFnIRrwZ0cRVM7F+m4=",
+    github: process.env.GITHUB_REPOSITORY || "YoruAkio/Keyvibes",
+    privateKey: "~/.config/mygo/update-keys/mygo-update.key",
+  },
   // `mygo dev` runs devCommand and loads devUrl; `mygo build` runs
   // buildCommand and embeds frontendDist into the app.
   devUrl: "http://localhost:5173",

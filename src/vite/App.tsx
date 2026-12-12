@@ -25,7 +25,8 @@ import {
 } from "@tabler/icons-react";
 import { FaGithub } from "react-icons/fa6";
 import appIcon from "../../resources/icon.png";
-import { KeyvibesService, events, type AppStateDTO, type PackInfo } from "./mygo";
+import { KeyvibesService, UpdateService, events, type AppStateDTO, type PackInfo } from "./mygo";
+import { APP_VERSION } from "./version";
 
 type Tab = "home" | "soundpacks" | "settings";
 type SoundpackSubTab = "keyboard" | "mouse" | "settings";
@@ -206,6 +207,7 @@ export default function App() {
   const [isDark, setIsDark] = useState<boolean>(true);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string>("");
+  const [autoCheckUpdates, setAutoCheckUpdates] = useState<boolean>(true);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -218,6 +220,9 @@ export default function App() {
 
   useEffect(() => {
     KeyvibesService.getState().then((s) => setState(s));
+    UpdateService.automaticChecks()
+      .then((enabled) => setAutoCheckUpdates(enabled))
+      .catch(() => {});
 
     const off = events.stateChanged.on((newState) => {
       setState(newState);
@@ -512,7 +517,7 @@ export default function App() {
           <img src={appIcon} alt="Keyvibes" className="w-4 h-4 rounded-xs shrink-0" />
           <span className="font-semibold text-[var(--text-main)]">Keyvibes</span>
           <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
-            v0.1.4
+            v{APP_VERSION}
           </span>
           <a
             href="https://github.com/YoruAkio/Keyvibes"
@@ -1047,6 +1052,60 @@ export default function App() {
                     <span>Mouse Soundpacks (~/.local/share/keyvibes/mousepacks)</span>
                   </span>
                   <IconFolderOpen className="w-4 h-4 text-[var(--text-muted)]" />
+                </button>
+              </div>
+            </div>
+
+            {/* Software Updates */}
+            <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-3">
+              <div className="text-xs font-semibold text-[var(--text-muted)]">
+                Updates
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-[var(--text-main)]">
+                    Keyvibes Version
+                  </div>
+                  <div className="text-xs text-[var(--text-muted)]">
+                    Current version v{APP_VERSION}. Updates are signed with Ed25519 and verified automatically.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    UpdateService.checkForUpdates();
+                  }}
+                  className="inline-flex items-center gap-1.5 py-2 px-3 rounded-xl bg-[var(--bg-subtle)] hover:bg-zinc-700/30 text-xs font-semibold text-[var(--text-main)] transition shrink-0 cursor-pointer"
+                >
+                  <IconRefresh className="w-3.5 h-3.5" />
+                  <span>Check for Updates</span>
+                </button>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-main)]">
+                    Automatic Update Checks
+                  </div>
+                  <div className="text-xs text-[var(--text-muted)]">
+                    Check for signed releases in the background
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !autoCheckUpdates;
+                    setAutoCheckUpdates(next);
+                    UpdateService.setAutomaticChecks(next);
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    autoCheckUpdates ? "bg-indigo-600" : "bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                      autoCheckUpdates ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
                 </button>
               </div>
             </div>

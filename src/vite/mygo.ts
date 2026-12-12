@@ -126,6 +126,26 @@ export const KeyvibesService = {
   },
 } as const;
 
+/** UpdateService exposes the MyGo updater subsystem to the frontend. */
+export const UpdateService = {
+  /** AutomaticChecks reports whether automatic background update checks are enabled. */
+  automaticChecks(): Promise<boolean> {
+    return call("UpdateService.AutomaticChecks");
+  },
+  /** AvailableVersion returns the version of a pending update, or empty if none. */
+  availableVersion(): Promise<string> {
+    return call("UpdateService.AvailableVersion");
+  },
+  /** CheckForUpdates triggers an interactive check for updates. */
+  checkForUpdates(): Promise<void> {
+    return call("UpdateService.CheckForUpdates");
+  },
+  /** SetAutomaticChecks enables or disables automatic background update checks. */
+  setAutomaticChecks(enabled: boolean): Promise<void> {
+    return call("UpdateService.SetAutomaticChecks", enabled);
+  },
+} as const;
+
 // ---- Events ----
 
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */

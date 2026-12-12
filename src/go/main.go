@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"keyvibes/src/go/audio"
 	"keyvibes/src/go/input"
 	"keyvibes/src/go/soundpack"
@@ -362,6 +363,12 @@ func (s *KeyvibesService) updateTrayMenu() {
 			},
 		},
 		mygo.Separator(),
+		{
+			Label: "Check for Updates...",
+			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				updater.CheckForUpdates()
+			},
+		},
 		{
 			Label: "Quit",
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
@@ -732,7 +739,33 @@ func copyDir(src, dst string) error {
 	return nil
 }
 
+// UpdateService exposes the MyGo updater subsystem to the frontend.
+type UpdateService struct{}
+
+// CheckForUpdates triggers an interactive check for updates.
+func (UpdateService) CheckForUpdates() {
+	updater.CheckForUpdates()
+}
+
+// AvailableVersion returns the version of a pending update, or empty if none.
+func (UpdateService) AvailableVersion() string {
+	return updater.AvailableVersion()
+}
+
+// AutomaticChecks reports whether automatic background update checks are enabled.
+func (UpdateService) AutomaticChecks() bool {
+	return updater.AutomaticChecks()
+}
+
+// SetAutomaticChecks enables or disables automatic background update checks.
+func (UpdateService) SetAutomaticChecks(enabled bool) {
+	updater.SetAutomaticChecks(enabled)
+}
+
 func main() {
+	mygo.App.SetName("Keyvibes")
+	mygo.Use(updater.Plugin)
+
 	globalService = newKeyvibesService()
 
 	listener := input.NewListener(
@@ -754,7 +787,7 @@ func main() {
 	)
 	_ = listener.Start()
 
-	mygo.Bind(KeyvibesService{})
+	mygo.Bind(KeyvibesService{}, UpdateService{})
 
 	mygo.App.WhenReady(func() {
 		// Fixed comfortable portrait window size (460x740 DIPs)
