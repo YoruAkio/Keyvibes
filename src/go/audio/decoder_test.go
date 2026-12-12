@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+	"time"
 )
 
 func makeTestWav(samples []int16, rate int) []byte {
@@ -67,5 +68,12 @@ func TestDecodeWavAndSlice(t *testing.T) {
 	volumed := ApplyVolume(slice, 0.5)
 	if len(volumed) != len(slice) {
 		t.Errorf("volumed length mismatch")
+	}
+}
+
+func TestDefaultBufferSize(t *testing.T) {
+	buf := defaultBufferSize()
+	if buf < 10*time.Millisecond || buf > 30*time.Millisecond {
+		t.Fatalf("expected low-latency buffer size in [10ms, 30ms], got %v", buf)
 	}
 }

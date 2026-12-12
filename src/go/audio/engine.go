@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -48,11 +49,21 @@ func GetEngine() *Engine {
 	return globalEngine
 }
 
+// defaultBufferSize returns a low-latency audio buffer duration tuned per os.
+func defaultBufferSize() time.Duration {
+	if runtime.GOOS == "darwin" {
+		return 25 * time.Millisecond
+	}
+	return 15 * time.Millisecond
+}
+
 func (e *Engine) initOto() {
 	op := &oto.NewContextOptions{
-		SampleRate:   TargetSampleRate,
-		ChannelCount: TargetChannels,
-		Format:       oto.FormatSignedInt16LE,
+		SampleRate:      TargetSampleRate,
+		ChannelCount:    TargetChannels,
+		Format:          oto.FormatSignedInt16LE,
+		BufferSize:      defaultBufferSize(),
+		ApplicationName: "Keyvibes",
 	}
 
 	ctx, readyChan, err := oto.NewContext(op)
@@ -200,9 +211,8 @@ func (e *Engine) PlayKey(keyName string) {
 		idx = rand.Intn(len(slices))
 	}
 	rawPCM := slices[idx]
-	pcm := ApplyVolume(rawPCM, vol)
-
-	player := e.otoCtx.NewPlayer(bytes.NewReader(pcm))
+	player := e.otoCtx.NewPlayer(bytes.NewReader(rawPCM))
+	player.SetVolume(vol)
 	player.Play()
 
 	go func() {
@@ -252,9 +262,8 @@ func (e *Engine) PlayMouse(btn string) {
 		idx = rand.Intn(len(slices))
 	}
 	rawPCM := slices[idx]
-	pcm := ApplyVolume(rawPCM, vol)
-
-	player := e.otoCtx.NewPlayer(bytes.NewReader(pcm))
+	player := e.otoCtx.NewPlayer(bytes.NewReader(rawPCM))
+	player.SetVolume(vol)
 	player.Play()
 
 	go func() {
