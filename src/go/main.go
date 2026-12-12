@@ -10,9 +10,11 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
+	"keyvibes"
 	"keyvibes/src/go/audio"
 	"keyvibes/src/go/input"
 	"keyvibes/src/go/soundpack"
@@ -78,6 +80,7 @@ type KeyvibesService struct {
 	mouseMuted        bool
 	closeToTray       bool
 	volumeBoost       bool
+	quitting          atomic.Bool
 	engine            *audio.Engine
 	window            *mygo.Window
 	tray              *mygo.Tray
@@ -383,11 +386,20 @@ func (s *KeyvibesService) updateTrayMenu() {
 		{
 			Label: "Quit",
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
+				s.quitting.Store(true)
 				mygo.App.Quit()
 			},
 		},
 	})
 	s.tray.SetMenu(menu)
+}
+
+// shouldHideOnClose reports whether closing the main window should hide to tray instead of exiting.
+func (s *KeyvibesService) shouldHideOnClose() bool {
+	s.mu.Lock()
+	closeToTray := s.closeToTray
+	s.mu.Unlock()
+	return closeToTray && !s.quitting.Load()
 }
 
 // GetState returns the current application state.
@@ -774,6 +786,7 @@ func (UpdateService) SetAutomaticChecks(enabled bool) {
 }
 
 func main() {
+	initPlatformPrgname("keyvibes", "Keyvibes")
 	mygo.App.SetName("Keyvibes")
 	mygo.Use(updater.Plugin)
 
@@ -798,6 +811,18 @@ func main() {
 	)
 	_ = listener.Start()
 
+	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) {
+		globalService.quitting.Store(true)
+	})
+	mygo.App.OnWillQuit(func(_ *mygo.QuitEvent) {
+		if globalService.tray != nil {
+			globalService.tray.Destroy()
+		}
+	})
+	mygo.App.OnQuit(func() {
+		listener.Stop()
+	})
+
 	mygo.Bind(KeyvibesService{}, UpdateService{})
 
 	mygo.App.WhenReady(func() {
@@ -816,10 +841,13 @@ func main() {
 			URL:             "/",
 		})
 		w.SetSize(460, 740)
+		if len(keyvibes.AppIcon) > 0 {
+			_ = w.SetIcon(keyvibes.AppIcon)
+		}
 		globalService.window = w
 
 		w.OnClose(func(e *mygo.CloseEvent) {
-			if globalService.closeToTray {
+			if globalService.shouldHideOnClose() {
 				e.PreventDefault()
 				w.Hide()
 			}
@@ -829,8 +857,8 @@ func main() {
 		if err == nil {
 			globalService.tray = tray
 			tray.SetToolTip("Keyvibes Mechanical Keyboard Sounds")
-			if iconBytes, err := os.ReadFile("resources/icon.png"); err == nil {
-				_ = tray.SetIcon(iconBytes, false)
+			if len(keyvibes.AppIcon) > 0 {
+				_ = tray.SetIcon(keyvibes.AppIcon, false)
 			}
 			globalService.updateTrayMenu()
 			tray.OnClick(func() {

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"keyvibes"
 )
 
 func TestServiceStateAndMouse(t *testing.T) {
@@ -221,5 +224,32 @@ func TestServiceImportPaths(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("imported pack not found in state: %+v", state.Packs)
+	}
+}
+
+func TestCloseToTrayAllowsQuit(t *testing.T) {
+	svc := newKeyvibesServiceWithDataDir(t.TempDir())
+	svc.closeToTray = true
+
+	if !svc.shouldHideOnClose() {
+		t.Fatal("expected closeToTray to hide window on normal close")
+	}
+
+	svc.quitting.Store(true)
+	if svc.shouldHideOnClose() {
+		t.Fatal("expected quit flow to bypass closeToTray and exit")
+	}
+
+	svc.quitting.Store(false)
+	svc.closeToTray = false
+	if svc.shouldHideOnClose() {
+		t.Fatal("expected closeToTray=false to allow closing window")
+	}
+}
+
+func TestEmbeddedAppIcon(t *testing.T) {
+	pngSig := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
+	if len(keyvibes.AppIcon) < len(pngSig) || !bytes.Equal(keyvibes.AppIcon[:len(pngSig)], pngSig) {
+		t.Fatalf("expected embedded AppIcon to be a valid PNG, got %d bytes", len(keyvibes.AppIcon))
 	}
 }
