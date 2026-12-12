@@ -1,7 +1,7 @@
 import { defineConfig } from "mygo-cli";
 
 export default defineConfig({
-  name: "keyvibes",
+  name: "Keyvibes",
   identifier: "com.example.keyvibes",
   version: "0.5.3",
   updates: {

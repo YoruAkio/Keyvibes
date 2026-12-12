@@ -1067,7 +1067,7 @@ export default function App() {
                     Keyvibes Version
                   </div>
                   <div className="text-xs text-[var(--text-muted)]">
-                    Current version v{APP_VERSION}. Updates are signed with Ed25519 and verified automatically.
+                    Current version v{APP_VERSION}
                   </div>
                 </div>
                 <button
@@ -1087,7 +1087,7 @@ export default function App() {
                     Automatic Update Checks
                   </div>
                   <div className="text-xs text-[var(--text-muted)]">
-                    Check for signed releases in the background
+                    Check for updates automatically in the background
                   </div>
                 </div>
                 <button
