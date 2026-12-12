@@ -4,6 +4,13 @@ All notable changes to Keyvibes will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.3] - 2026-12-12
+
+### Changed
+
+- Cropped excess transparent padding around `resources/icon.png` and centered the keycap at 472x472 within the 512x512 canvas so it displays larger in Waybar, launchers, and the window header.
+- Increased the title bar icon size in the UI header from 16px (`w-4 h-4`) to 20px (`w-5 h-5`).
+
 ## [0.5.2] - 2026-12-12
 
 ### Changed
