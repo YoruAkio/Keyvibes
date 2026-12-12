@@ -4,6 +4,13 @@ All notable changes to Keyvibes will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.1] - 2026-12-12
+
+### Fixed
+
+- Synced persisted keyboard and mouse mute flags to the audio engine on startup so muted channels stay silent after restarting.
+- Preserved saved `0%` keyboard and mouse volumes across restarts and skipped spawning players when volume is zero.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added
