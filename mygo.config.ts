@@ -3,7 +3,7 @@ import { defineConfig } from "mygo-cli";
 export default defineConfig({
   name: "Keyvibes",
   identifier: "com.example.keyvibes",
-  version: "0.5.4",
+  version: "0.6.0",
   updates: {
     publicKey: "2/sqti0GxDz+owYJMY8z18rhDdFnIRrwZ0cRVM7F+m4=",
     github: process.env.GITHUB_REPOSITORY || "YoruAkio/Keyvibes",

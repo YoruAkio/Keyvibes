@@ -4,6 +4,19 @@ All notable changes to Keyvibes will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-12-16
+
+### Added
+
+- Cross-platform global input capture: Linux `evdev`, Windows low-level keyboard/mouse hooks, and macOS `CGEventTap` with 35 ms deduplication and auto-repeat suppression.
+- Start at Login setting backed by XDG autostart on Linux, the user Run key on Windows, and login items on macOS.
+
+### Changed
+
+- Split the input listener into platform-specific implementations with shared keycode mappings for Windows virtual keys and macOS virtual keycodes.
+- Input listener startup errors are now logged instead of silently ignored, including missing macOS Input Monitoring permission.
+- Documented the macOS Input Monitoring requirement in the README.
+
 ## [0.5.4] - 2026-12-12
 
 ### Changed
