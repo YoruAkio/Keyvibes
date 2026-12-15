@@ -47,6 +47,8 @@ irm https://github.com/YoruAkio/Keyvibes/releases/latest/download/install.ps1 | 
 
 Download the `.dmg` manually from the [latest release](https://github.com/YoruAkio/Keyvibes/releases/latest) and drag **Keyvibes** into your Applications folder.
 
+> Global key and mouse capture on macOS requires Input Monitoring permission. Enable **Keyvibes** in System Settings → Privacy & Security → Input Monitoring, then restart the app.
+
 ---
 
 ## Key Features
@@ -62,9 +64,10 @@ Download the `.dmg` manually from the [latest release](https://github.com/YoruAk
   - Loads single-file and multi-file V1 configs as well as V2 multi-variation timing configs, with bidirectional W3C key name and numeric keycode resolution.
   - Supports raw folder packs plus `.zip` and `.mvs` archives via file picker, folder picker, or window-wide drag-and-drop, automatically routing keyboard and mouse packs into dedicated folders.
 - **Global Input & System Tray Controls**:
-  - Linux `evdev` global listener with 35ms deduplication, auto-repeat suppression, and touchpad gesture filtering.
+  - Cross-platform global listeners: Linux `evdev`, Windows low-level keyboard/mouse hooks, and macOS `CGEventTap`, with 35ms deduplication, auto-repeat suppression, and touchpad gesture filtering.
   - Global `Ctrl+Alt+M` shortcut to toggle mute from any application.
   - Close-to-tray behavior with tray controls for show/hide, mute toggle, and checking for updates.
+  - **Start at Login** toggle backed by XDG autostart on Linux, the user Run key on Windows, and login items on macOS.
 - **Signed Automatic Updates**:
   - Built-in MyGo updater with Ed25519 signature verification, delta patching, and configurable background update checks in Settings.
 - **Pure Go Core**:

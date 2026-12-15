@@ -247,6 +247,42 @@ func TestCloseToTrayAllowsQuit(t *testing.T) {
 	}
 }
 
+func TestStartupToggle(t *testing.T) {
+	svc := newKeyvibesServiceWithDataDir(t.TempDir())
+	enabled := false
+	svc.openAtLogin = func() bool { return enabled }
+	svc.setOpenAtLogin = func(v bool) error {
+		enabled = v
+		return nil
+	}
+	globalService = svc
+	var ks KeyvibesService
+
+	if ks.GetState().StartupEnabled {
+		t.Fatal("expected StartupEnabled to be false initially")
+	}
+	if !ks.SetStartupEnabled(true) {
+		t.Fatal("expected SetStartupEnabled(true) to succeed")
+	}
+	if !ks.GetState().StartupEnabled || !enabled {
+		t.Fatal("expected StartupEnabled to be true after enabling")
+	}
+	if !ks.SetStartupEnabled(false) {
+		t.Fatal("expected SetStartupEnabled(false) to succeed")
+	}
+	if ks.GetState().StartupEnabled || enabled {
+		t.Fatal("expected StartupEnabled to be false after disabling")
+	}
+
+	svc.setOpenAtLogin = func(bool) error { return os.ErrPermission }
+	if ks.SetStartupEnabled(true) {
+		t.Fatal("expected SetStartupEnabled to report failure when the OS call fails")
+	}
+	if ks.GetState().StartupEnabled {
+		t.Fatal("expected StartupEnabled to reflect the actual OS state after failure")
+	}
+}
+
 func TestEmbeddedAppIcon(t *testing.T) {
 	pngSig := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 	if len(keyvibes.AppIcon) < len(pngSig) || !bytes.Equal(keyvibes.AppIcon[:len(pngSig)], pngSig) {

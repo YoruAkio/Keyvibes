@@ -15,6 +15,7 @@ export interface AppStateDTO {
   selectedMousePackName: string;
   closeToTray: boolean;
   volumeBoost: boolean;
+  startupEnabled: boolean;
   keyboardPacksDir: string;
   mousePacksDir: string;
 }
@@ -99,6 +100,10 @@ export const KeyvibesService = {
   /** SetMuted sets the master mute state. */
   setMuted(m: boolean): Promise<void> {
     return call("KeyvibesService.SetMuted", m);
+  },
+  /** SetStartupEnabled configures whether Keyvibes launches when the user logs in. */
+  setStartupEnabled(enabled: boolean): Promise<boolean> {
+    return call("KeyvibesService.SetStartupEnabled", enabled);
   },
   /** SetVolume adjusts master keyboard volume. */
   setVolume(vol: number): Promise<void> {

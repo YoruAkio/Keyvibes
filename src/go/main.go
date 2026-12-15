@@ -43,6 +43,7 @@ type AppStateDTO struct {
 	SelectedMousePackName string     `json:"selectedMousePackName"`
 	CloseToTray           bool       `json:"closeToTray"`
 	VolumeBoost           bool       `json:"volumeBoost"`
+	StartupEnabled        bool       `json:"startupEnabled"`
 	KeyboardPacksDir      string     `json:"keyboardPacksDir"`
 	MousePacksDir         string     `json:"mousePacksDir"`
 }
@@ -80,6 +81,9 @@ type KeyvibesService struct {
 	mouseMuted        bool
 	closeToTray       bool
 	volumeBoost       bool
+	startupEnabled    bool
+	openAtLogin       func() bool
+	setOpenAtLogin    func(bool) error
 	quitting          atomic.Bool
 	engine            *audio.Engine
 	window            *mygo.Window
@@ -120,7 +124,11 @@ func getDataDir() string {
 }
 
 func newKeyvibesService() *KeyvibesService {
-	return newKeyvibesServiceWithDataDir(getDataDir())
+	svc := newKeyvibesServiceWithDataDir(getDataDir())
+	if svc.openAtLogin != nil {
+		svc.startupEnabled = svc.openAtLogin()
+	}
+	return svc
 }
 
 func newKeyvibesServiceWithDataDir(baseDir string) *KeyvibesService {
@@ -138,6 +146,8 @@ func newKeyvibesServiceWithDataDir(baseDir string) *KeyvibesService {
 		mouseVolume:      1.0,
 		closeToTray:      true,
 		volumeBoost:      false,
+		openAtLogin:      mygo.App.OpenAtLogin,
+		setOpenAtLogin:   mygo.App.SetOpenAtLogin,
 		engine:           audio.GetEngine(),
 	}
 
@@ -350,6 +360,7 @@ func (s *KeyvibesService) getStateLocked() AppStateDTO {
 		SelectedMousePackName: s.selectedMousePack,
 		CloseToTray:           s.closeToTray,
 		VolumeBoost:           s.volumeBoost,
+		StartupEnabled:        s.startupEnabled,
 		KeyboardPacksDir:      s.keyboardPacksDir,
 		MousePacksDir:         s.mousePacksDir,
 	}
@@ -591,6 +602,27 @@ func (KeyvibesService) SetCloseToTray(enabled bool) {
 	s.emitChangeLocked()
 }
 
+// SetStartupEnabled configures whether Keyvibes launches when the user logs in.
+func (KeyvibesService) SetStartupEnabled(enabled bool) bool {
+	s := globalService
+	var err error
+	if s.setOpenAtLogin != nil {
+		err = s.setOpenAtLogin(enabled)
+	}
+	actual := enabled
+	if s.openAtLogin != nil {
+		actual = s.openAtLogin()
+	}
+	s.mu.Lock()
+	if err != nil {
+		log.Printf("startup setting: %v", err)
+	}
+	s.startupEnabled = actual
+	s.emitChangeLocked()
+	s.mu.Unlock()
+	return err == nil && actual == enabled
+}
+
 // OpenSoundpackFolder opens the folder of a specific soundpack in the file explorer.
 func (KeyvibesService) OpenSoundpackFolder(packName string) {
 	s := globalService
@@ -809,7 +841,9 @@ func main() {
 			}
 		},
 	)
-	_ = listener.Start()
+	if err := listener.Start(); err != nil {
+		log.Printf("input listener: %v", err)
+	}
 
 	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) {
 		globalService.quitting.Store(true)

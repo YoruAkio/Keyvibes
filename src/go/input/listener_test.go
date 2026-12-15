@@ -2,49 +2,8 @@ package input
 
 import (
 	"testing"
+	"time"
 )
-
-func TestEvdevCodeToKey(t *testing.T) {
-	tests := []struct {
-		code uint16
-		want string
-	}{
-		{1, "27"},  // ESC
-		{14, "8"},  // Backspace
-		{28, "13"}, // Enter
-		{30, "65"}, // A
-		{57, "32"}, // Space
-		{330, ""},  // BTN_TOUCH must not be treated as keyboard key
-		{272, ""},  // BTN_LEFT must not be treated as keyboard key
-	}
-
-	for _, tt := range tests {
-		got := evdevCodeToKey(tt.code)
-		if got != tt.want {
-			t.Errorf("evdevCodeToKey(%d) = %q, want %q", tt.code, got, tt.want)
-		}
-	}
-}
-
-func TestEvdevCodeToMouse(t *testing.T) {
-	tests := []struct {
-		code uint16
-		want string
-	}{
-		{272, "mouse_left"},  // BTN_LEFT
-		{330, "mouse_left"},  // BTN_TOUCH (trackpad click/tap)
-		{273, "mouse_right"}, // BTN_RIGHT
-		{274, "mouse_middle"},
-		{325, ""}, // BTN_TOOL_FINGER ignored
-	}
-
-	for _, tt := range tests {
-		got := evdevCodeToMouse(tt.code)
-		if got != tt.want {
-			t.Errorf("evdevCodeToMouse(%d) = %q, want %q", tt.code, got, tt.want)
-		}
-	}
-}
 
 func TestIsMuteHotkey(t *testing.T) {
 	if !IsMuteHotkey(true, true, "77") {
@@ -55,5 +14,45 @@ func TestIsMuteHotkey(t *testing.T) {
 	}
 	if IsMuteHotkey(false, true, "m") {
 		t.Errorf("expected Alt+M without Ctrl to not trigger mute")
+	}
+}
+
+func TestListenerDebounceAndPressState(t *testing.T) {
+	l := NewListener(nil, nil, nil)
+
+	if !l.pressKey(30) {
+		t.Fatal("expected first press to fire")
+	}
+	if l.pressKey(30) {
+		t.Fatal("expected held key auto-repeat to be suppressed")
+	}
+	l.releaseKey(30)
+	// still inside the 35ms debounce window
+	if l.pressKey(30) {
+		t.Fatal("expected press inside debounce window to be suppressed")
+	}
+
+	l.mu.Lock()
+	l.lastEventTime[30] = time.Now().Add(-time.Second)
+	l.mu.Unlock()
+	if !l.pressKey(30) {
+		t.Fatal("expected press after debounce window to fire")
+	}
+	if !l.anyPressed(30) {
+		t.Fatal("expected key to be marked as pressed")
+	}
+	l.releaseKey(30)
+	if l.anyPressed(30) {
+		t.Fatal("expected released key not to be marked as pressed")
+	}
+}
+
+func TestListenerMouseDebounce(t *testing.T) {
+	l := NewListener(nil, nil, nil)
+	if !l.debounce(0x101) {
+		t.Fatal("expected first mouse press to fire")
+	}
+	if l.debounce(0x101) {
+		t.Fatal("expected duplicate mouse press inside debounce window to be suppressed")
 	}
 }

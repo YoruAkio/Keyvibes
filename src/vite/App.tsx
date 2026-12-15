@@ -201,6 +201,7 @@ export default function App() {
     selectedMousePackName: "",
     closeToTray: true,
     volumeBoost: false,
+    startupEnabled: false,
     keyboardPacksDir: "",
     mousePacksDir: "",
   });
@@ -990,6 +991,42 @@ export default function App() {
                   <span
                     className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
                       state.volumeBoost ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {/* Start at Login Setting */}
+            <div className="rounded-2xl bg-[var(--bg-card)] p-4 shadow-sm space-y-3">
+              <div className="text-xs font-semibold text-[var(--text-muted)]">
+                Startup
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-main)]">Start at Login</div>
+                  <div className="text-xs text-[var(--text-muted)]">
+                    Launch Keyvibes automatically when you sign in
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    const next = !state.startupEnabled;
+                    setState((prev) => ({ ...prev, startupEnabled: next }));
+                    KeyvibesService.setStartupEnabled(next).then((ok) => {
+                      if (!ok) {
+                        setFeedbackMsg("Could not update startup setting");
+                        setTimeout(() => setFeedbackMsg(""), 3000);
+                      }
+                    });
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    state.startupEnabled ? "bg-indigo-600" : "bg-[var(--bg-subtle)]"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                      state.startupEnabled ? "translate-x-5" : "translate-x-0"
                     }`}
                   />
                 </button>
