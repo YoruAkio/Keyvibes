@@ -14,39 +14,14 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
+	updaternative "github.com/egoist/mygo/plugins/updater/native"
+	myui "github.com/egoist/mygo/ui"
 	"keyvibes"
 	"keyvibes/src/go/audio"
 	"keyvibes/src/go/input"
 	"keyvibes/src/go/soundpack"
+	nativeui "keyvibes/src/ui"
 )
-
-// PackInfo describes a soundpack for the frontend.
-type PackInfo struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Author    string `json:"author"`
-	Type      string `json:"type"` // "keyboard" or "mouse"
-	Version   int    `json:"version"`
-	KeyCount  int    `json:"keyCount"`
-	IsActive  bool   `json:"isActive"`
-	IsBundled bool   `json:"isBundled"`
-}
-
-// AppStateDTO is sent to the frontend.
-type AppStateDTO struct {
-	Packs                 []PackInfo `json:"packs"`
-	SelectedPackName      string     `json:"selectedPackName"`
-	Volume                float64    `json:"volume"`
-	Muted                 bool       `json:"muted"`
-	MouseVolume           float64    `json:"mouseVolume"`
-	MouseMuted            bool       `json:"mouseMuted"`
-	SelectedMousePackName string     `json:"selectedMousePackName"`
-	CloseToTray           bool       `json:"closeToTray"`
-	VolumeBoost           bool       `json:"volumeBoost"`
-	StartupEnabled        bool       `json:"startupEnabled"`
-	KeyboardPacksDir      string     `json:"keyboardPacksDir"`
-	MousePacksDir         string     `json:"mousePacksDir"`
-}
 
 // AppSettings represents persistent saved user preferences.
 type AppSettings struct {
@@ -60,10 +35,7 @@ type AppSettings struct {
 	VolumeBoost          bool    `json:"volumeBoost"`
 }
 
-// StateEvent is emitted to the frontend when state changes.
-var StateEvent = mygo.NewEvent[AppStateDTO]("stateChanged")
-
-// KeyvibesService exposes methods callable from the frontend.
+// KeyvibesService holds app state and exposes operations to the native UI.
 type KeyvibesService struct {
 	mu                sync.Mutex
 	dataDir           string
@@ -88,6 +60,7 @@ type KeyvibesService struct {
 	engine            *audio.Engine
 	window            *mygo.Window
 	tray              *mygo.Tray
+	onChange          func(nativeui.State)
 }
 
 var globalService *KeyvibesService
@@ -327,30 +300,25 @@ func (s *KeyvibesService) refreshPacks() {
 }
 
 func (s *KeyvibesService) emitChangeLocked() {
-	dto := s.getStateLocked()
-	if s.window != nil {
-		_ = StateEvent.Emit(s.window, dto)
-	}
-	s.updateTrayMenu()
+	state := s.getStateLocked()
 	s.saveSettings()
+	if s.onChange != nil {
+		s.onChange(state)
+	}
 }
 
-func (s *KeyvibesService) getStateLocked() AppStateDTO {
-	var packInfos []PackInfo
+func (s *KeyvibesService) getStateLocked() nativeui.State {
+	var packInfos []nativeui.Pack
 	for _, p := range s.packs {
-		packInfos = append(packInfos, PackInfo{
-			ID:        p.ID,
-			Name:      p.Name,
-			Author:    p.Author,
-			Type:      p.Type,
-			Version:   p.Version,
-			KeyCount:  len(p.Keys),
-			IsActive:  p.Name == s.selected || p.Name == s.selectedMousePack,
-			IsBundled: false,
+		packInfos = append(packInfos, nativeui.Pack{
+			Name:     p.Name,
+			Author:   p.Author,
+			Type:     p.Type,
+			KeyCount: len(p.Keys),
 		})
 	}
 
-	return AppStateDTO{
+	return nativeui.State{
 		Packs:                 packInfos,
 		SelectedPackName:      s.selected,
 		Volume:                s.volume,
@@ -366,7 +334,9 @@ func (s *KeyvibesService) getStateLocked() AppStateDTO {
 	}
 }
 
-func (s *KeyvibesService) updateTrayMenu() {
+// UpdateTrayMenu rebuilds the tray menu from a state snapshot. Call it on
+// the main thread, never while holding the service lock.
+func (s *KeyvibesService) UpdateTrayMenu(state nativeui.State) {
 	if s.tray == nil {
 		return
 	}
@@ -382,7 +352,7 @@ func (s *KeyvibesService) updateTrayMenu() {
 		{
 			Label:   "Mute Sounds",
 			Type:    mygo.MenuItemCheckbox,
-			Checked: s.muted,
+			Checked: state.Muted,
 			Click: func(_ *mygo.MenuItem, _ *mygo.Window) {
 				s.ToggleMute()
 			},
@@ -414,7 +384,7 @@ func (s *KeyvibesService) shouldHideOnClose() bool {
 }
 
 // GetState returns the current application state.
-func (KeyvibesService) GetState() AppStateDTO {
+func (*KeyvibesService) GetState() nativeui.State {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -422,7 +392,7 @@ func (KeyvibesService) GetState() AppStateDTO {
 }
 
 // SetVolume adjusts master keyboard volume.
-func (KeyvibesService) SetVolume(vol float64) {
+func (*KeyvibesService) SetVolume(vol float64) {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -441,7 +411,7 @@ func (KeyvibesService) SetVolume(vol float64) {
 }
 
 // SetMouseVolume adjusts mouse click volume.
-func (KeyvibesService) SetMouseVolume(vol float64) {
+func (*KeyvibesService) SetMouseVolume(vol float64) {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -460,7 +430,7 @@ func (KeyvibesService) SetMouseVolume(vol float64) {
 }
 
 // SetVolumeBoost toggles 300% volume amplification.
-func (KeyvibesService) SetVolumeBoost(enabled bool) {
+func (*KeyvibesService) SetVolumeBoost(enabled bool) {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -479,7 +449,7 @@ func (KeyvibesService) SetVolumeBoost(enabled bool) {
 }
 
 // SetMuted sets the master mute state.
-func (KeyvibesService) SetMuted(m bool) {
+func (*KeyvibesService) SetMuted(m bool) {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -489,7 +459,7 @@ func (KeyvibesService) SetMuted(m bool) {
 }
 
 // SetMouseMuted sets the mouse mute state.
-func (KeyvibesService) SetMouseMuted(m bool) {
+func (*KeyvibesService) SetMouseMuted(m bool) {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -499,7 +469,7 @@ func (KeyvibesService) SetMouseMuted(m bool) {
 }
 
 // ToggleMute inverts master mute state.
-func (KeyvibesService) ToggleMute() bool {
+func (*KeyvibesService) ToggleMute() bool {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -511,7 +481,7 @@ func (KeyvibesService) ToggleMute() bool {
 }
 
 // ToggleMouseMute inverts mouse mute state.
-func (KeyvibesService) ToggleMouseMute() bool {
+func (*KeyvibesService) ToggleMouseMute() bool {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -523,7 +493,7 @@ func (KeyvibesService) ToggleMouseMute() bool {
 }
 
 // SelectPack chooses a keyboard soundpack by name.
-func (KeyvibesService) SelectPack(name string) bool {
+func (*KeyvibesService) SelectPack(name string) bool {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -541,7 +511,7 @@ func (KeyvibesService) SelectPack(name string) bool {
 }
 
 // SelectMousePack chooses a mouse soundpack by name.
-func (KeyvibesService) SelectMousePack(name string) bool {
+func (*KeyvibesService) SelectMousePack(name string) bool {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -559,7 +529,7 @@ func (KeyvibesService) SelectMousePack(name string) bool {
 }
 
 // TestSound plays a test sound for a key code.
-func (KeyvibesService) TestSound(key string) {
+func (*KeyvibesService) TestSound(key string) {
 	if key == "" {
 		key = "32"
 	}
@@ -567,7 +537,7 @@ func (KeyvibesService) TestSound(key string) {
 }
 
 // TestMouseSound plays a test sound for mouse click.
-func (KeyvibesService) TestMouseSound(btn string) {
+func (*KeyvibesService) TestMouseSound(btn string) {
 	if btn == "" {
 		btn = "mouse_left"
 	}
@@ -575,14 +545,14 @@ func (KeyvibesService) TestMouseSound(btn string) {
 }
 
 // MinimizeWindow minimizes the application window.
-func (KeyvibesService) MinimizeWindow() {
+func (*KeyvibesService) MinimizeWindow() {
 	if globalService.window != nil {
 		globalService.window.Minimize()
 	}
 }
 
 // CloseWindow closes the window or hides it to the tray.
-func (KeyvibesService) CloseWindow() {
+func (*KeyvibesService) CloseWindow() {
 	if globalService.window == nil {
 		return
 	}
@@ -594,7 +564,7 @@ func (KeyvibesService) CloseWindow() {
 }
 
 // SetCloseToTray configures whether the close button minimizes to tray.
-func (KeyvibesService) SetCloseToTray(enabled bool) {
+func (*KeyvibesService) SetCloseToTray(enabled bool) {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -603,7 +573,7 @@ func (KeyvibesService) SetCloseToTray(enabled bool) {
 }
 
 // SetStartupEnabled configures whether Keyvibes launches when the user logs in.
-func (KeyvibesService) SetStartupEnabled(enabled bool) bool {
+func (*KeyvibesService) SetStartupEnabled(enabled bool) bool {
 	s := globalService
 	var err error
 	if s.setOpenAtLogin != nil {
@@ -624,7 +594,7 @@ func (KeyvibesService) SetStartupEnabled(enabled bool) bool {
 }
 
 // OpenSoundpackFolder opens the folder of a specific soundpack in the file explorer.
-func (KeyvibesService) OpenSoundpackFolder(packName string) {
+func (*KeyvibesService) OpenSoundpackFolder(packName string) {
 	s := globalService
 	s.mu.Lock()
 	targetDir := s.keyboardPacksDir
@@ -640,7 +610,7 @@ func (KeyvibesService) OpenSoundpackFolder(packName string) {
 }
 
 // DeleteSoundpack physically removes all matching soundpack folders from disk.
-func (KeyvibesService) DeleteSoundpack(packName string) bool {
+func (*KeyvibesService) DeleteSoundpack(packName string) bool {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -662,7 +632,7 @@ func (KeyvibesService) DeleteSoundpack(packName string) bool {
 }
 
 // ReloadSoundpacks rescans the filesystem and reloads all soundpacks.
-func (KeyvibesService) ReloadSoundpacks() int {
+func (*KeyvibesService) ReloadSoundpacks() int {
 	s := globalService
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -673,7 +643,7 @@ func (KeyvibesService) ReloadSoundpacks() int {
 }
 
 // ImportArchives shows a native file dialog to select .zip or .mvs files.
-func (KeyvibesService) ImportArchives(targetType string) int {
+func (*KeyvibesService) ImportArchives(targetType string) int {
 	s := globalService
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:    "Select Soundpack Archives",
@@ -689,7 +659,7 @@ func (KeyvibesService) ImportArchives(targetType string) int {
 }
 
 // ImportFolder shows a native folder dialog to import an uncompressed soundpack.
-func (KeyvibesService) ImportFolder(targetType string) int {
+func (*KeyvibesService) ImportFolder(targetType string) int {
 	s := globalService
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Title:     "Select Soundpack Folder",
@@ -702,7 +672,7 @@ func (KeyvibesService) ImportFolder(targetType string) int {
 }
 
 // ImportPaths imports file paths directly (for drag-and-drop).
-func (KeyvibesService) ImportPaths(paths []string, targetType string) int {
+func (*KeyvibesService) ImportPaths(paths []string, targetType string) int {
 	return globalService.importPaths(paths, targetType)
 }
 
@@ -743,7 +713,7 @@ func (s *KeyvibesService) importPaths(paths []string, targetType string) int {
 }
 
 // OpenPacksFolder reveals the keyboard or mouse soundpacks directory in the OS file explorer.
-func (KeyvibesService) OpenPacksFolder(targetType string) {
+func (*KeyvibesService) OpenPacksFolder(targetType string) {
 	dir := globalService.keyboardPacksDir
 	if strings.EqualFold(targetType, "mouse") {
 		dir = globalService.mousePacksDir
@@ -794,7 +764,7 @@ func copyDir(src, dst string) error {
 	return nil
 }
 
-// UpdateService exposes the MyGo updater subsystem to the frontend.
+// UpdateService exposes the MyGo updater subsystem to the interface.
 type UpdateService struct{}
 
 // CheckForUpdates triggers an interactive check for updates.
@@ -820,9 +790,14 @@ func (UpdateService) SetAutomaticChecks(enabled bool) {
 func main() {
 	initPlatformPrgname("keyvibes", "Keyvibes")
 	mygo.App.SetName("Keyvibes")
-	mygo.Use(updater.Plugin)
+	mygo.Use(updaternative.Plugin)
 
 	globalService = newKeyvibesService()
+	version := mygo.App.Version()
+	if version == "" {
+		version = "dev"
+	}
+	app := nativeui.New(globalService, UpdateService{}, version)
 
 	listener := input.NewListener(
 		func(key string, isDown bool) {
@@ -857,8 +832,6 @@ func main() {
 		listener.Stop()
 	})
 
-	mygo.Bind(KeyvibesService{}, UpdateService{})
-
 	mygo.App.WhenReady(func() {
 		// Fixed comfortable portrait window size (460x740 DIPs)
 		w := mygo.NewWindow(mygo.WindowOptions{
@@ -871,14 +844,16 @@ func main() {
 			MaxHeight:       740,
 			DisableResize:   true,
 			DisableMaximize: true,
+			Frameless:       true,
 			BackgroundColor: "light-dark(#f4f4f5, #121214)",
-			URL:             "/",
+			Content:         myui.View(app.View),
 		})
 		w.SetSize(460, 740)
 		if len(keyvibes.AppIcon) > 0 {
 			_ = w.SetIcon(keyvibes.AppIcon)
 		}
 		globalService.window = w
+		app.SetWindow(w)
 
 		w.OnClose(func(e *mygo.CloseEvent) {
 			if globalService.shouldHideOnClose() {
@@ -894,7 +869,6 @@ func main() {
 			if len(keyvibes.AppIcon) > 0 {
 				_ = tray.SetIcon(keyvibes.AppIcon, false)
 			}
-			globalService.updateTrayMenu()
 			tray.OnClick(func() {
 				if w.IsMinimized() {
 					w.Show()
@@ -903,6 +877,9 @@ func main() {
 				}
 			})
 		}
+
+		globalService.UpdateTrayMenu(globalService.GetState())
+		globalService.onChange = app.OnServiceChange
 	})
 
 	if err := mygo.App.Run(); err != nil {

@@ -70,62 +70,49 @@ Download the `.dmg` manually from the [latest release](https://github.com/YoruAk
   - **Start at Login** toggle backed by XDG autostart on Linux, the user Run key on Windows, and login items on macOS.
 - **Signed Automatic Updates**:
   - Built-in MyGo updater with Ed25519 signature verification, delta patching, and configurable background update checks in Settings.
-- **Pure Go Core**:
-  - Backend compiles with `CGO_ENABLED=0` and pairs a compact Go audio/input runtime with a React 19 and Tailwind CSS v4 interface.
+- **Native MyGo UI**:
+  - The whole interface is built with MyGo's native `ui` toolkit and drawn by MyGo itself; no HTML, JavaScript, or webview is involved.
 
 ---
 
 ## Development
 
-Built with [MyGo](https://github.com/egoist/mygo), pure Go (`CGO_ENABLED=0`), React 19, and Tailwind CSS v4.
+Built with [MyGo](https://github.com/egoist/mygo) and its native UI toolkit. The app is pure Go (`CGO_ENABLED=0`) and keeps the UI in `src/ui`.
 
 ### Requirements
 
-- [Bun](https://bun.sh) 1.2+
-- [Go](https://go.dev) 1.27+
-- WebKitGTK 4.1 & GTK 3 dev libraries (Linux only: `libwebkit2gtk-4.1-dev libgtk-3-dev`)
+- [Go](https://go.dev) 1.27.3+
+- GTK 3 runtime on Linux (`libgtk-3-0`); MyGo loads it through FFI
+- `libayatana-appindicator3` on Linux for the system tray
 
 ### Getting Started
 
-1. **Install dependencies and sync Go modules**:
+1. **Sync Go modules**:
 
    ```bash
-   bun install
-   go mod tidy
+   go mod download
    ```
 
-2. **Run full desktop app with hot reload**:
+2. **Run the desktop app with live reload**:
 
    ```bash
-   bun run dev
-   ```
-
-3. **Or run the Vite web frontend only (`http://localhost:5173`)**:
-
-   ```bash
-   bun run dev:web
-   ```
-
-4. **Regenerate TypeScript bindings after modifying Go services**:
-
-   ```bash
-   bun run generate
+   go tool mygo dev
    ```
 
 ### Tests, Versioning, and Builds
 
 ```bash
-# run go tests without cgo
-CGO_ENABLED=0 go test ./...
+# run all Go tests
+go test ./...
 
-# build frontend bundle into dist
-bun run build:web
+# validate native UI lifetimes and stored build values
+go tool mygo vet .
 
-# build production desktop binary and update manifest
-bun run build
+# build production packages into build/
+go tool mygo build
 
-# bump version (patch or minor) and scaffold CHANGELOG.md entry
-bun run bump-version patch
+# bump version (patch, minor, major, or x.y.z) and update CHANGELOG.md
+go run ./scripts/bump-version patch
 ```
 
 ---

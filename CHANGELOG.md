@@ -4,6 +4,15 @@ All notable changes to Keyvibes will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0] - 2026-12-16
+
+### Changed
+
+- Rebuilt the interface with MyGo's native UI toolkit, removing the React/Vite frontend, Bun tooling, and webview dependency.
+- Moved the interface into components under `src/ui` while preserving soundpack selection, imports, drag-and-drop, settings, tray controls, and updates.
+- Switched the update window to native UI and dropped WebKitGTK from Linux packages.
+- Replaced the TypeScript version bump script with a Go utility.
+
 ## [0.6.0] - 2026-12-16
 
 ### Added

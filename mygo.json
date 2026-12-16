@@ -1,0 +1,17 @@
+{
+  "name": "Keyvibes",
+  "slug": "keyvibes",
+  "identifier": "com.example.keyvibes",
+  "version": "0.7.0",
+  "main": "./src/go",
+  "out": "build",
+  "linux": {
+    "webview": false,
+    "depends": ["libayatana-appindicator3-1"]
+  },
+  "updates": {
+    "publicKey": "2/sqti0GxDz+owYJMY8z18rhDdFnIRrwZ0cRVM7F+m4=",
+    "github": "YoruAkio/Keyvibes",
+    "privateKey": "~/.config/mygo/update-keys/mygo-update.key"
+  }
+}
